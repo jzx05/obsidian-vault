@@ -30,7 +30,6 @@ status: read
 - **Title**: Fast-ThinkAct: Efficient Vision-Language-Action Reasoning via Verbalizable Latent Planning
 - **Authors**: Chi-Pin Huang, Yunze Man, Zhiding Yu, Min-Hung Chen, Jan Kautz, Yu-Chiang Frank Wang, Fu-En Yang
 - **Version**: arXiv:2601.09708v2, 2026
-- **Local PDF**: `C:\Users\huawei\Zotero\storage\6B6G7P4W\Huang et al. - 2026 - Fast-ThinkAct Efficient Vision-Language-Action Reasoning via Verbalizable Latent Planning.pdf`
 
 ## 2. Problem
 
