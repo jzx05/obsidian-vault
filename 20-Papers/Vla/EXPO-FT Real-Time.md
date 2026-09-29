@@ -38,7 +38,7 @@ a_{t+d:t+H-1}\sim
 
 RTC 的核心不是让机器人等模型，而是让机器人继续执行旧 chunk，并在新 chunk 生成时把已确定动作作为条件。
 
-### (d=0,1,2,3,4) 的含义
+### $d=0,1,2,3,4$ 的含义
 
 这些是同一策略的不同条件模式，不是五个独立模型。
 
@@ -83,7 +83,7 @@ d_i\sim U\{0,1,\ldots,d_{\max}\}
 
 ## Online RL 与候选选择
 
-基础 flow-matching VLA 在较早状态 (s_t) 生成候选：
+基础 flow-matching VLA 在较早状态 $s_t$ 生成候选：
 
 \[
 a^i\sim\pi_{\mathrm{VLA}}(\cdot\mid s_t)
@@ -213,7 +213,7 @@ d_i\sim U\{0,1,\ldots,p1\_max\_delay\}
 
 ## 局限与复现风险
 
-- 固定 (d=4) 未必覆盖真实硬件的抖动、网络和负载变化。
+- 固定 $d=4$ 未必覆盖真实硬件的抖动、网络和负载变化。
 - prefix 是否与实际执行动作严格对齐，取决于 chunk 调度与观测同步。
 - edit policy zero additional delay 不代表基础 VLA zero delay。
 - zero-delay BC 是理想参考，不能与 latency-aware policy 无条件等价比较。
