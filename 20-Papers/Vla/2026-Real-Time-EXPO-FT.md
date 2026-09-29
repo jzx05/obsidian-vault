@@ -1,5 +1,5 @@
 ---
-title: "RLT 论文精读：Reinforcement Learning for Real-Time Vision-Language-Action Policies"
+title: "Real-Time EXPO-FT 论文精读：Reinforcement Learning for Real-Time Vision-Language-Action Policies"
 authors:
   - Perry Dong
   - Kuo-Han Hung
@@ -19,7 +19,7 @@ tags:
   - real-time-control
   - action-chunking
 aliases:
-  - RLT 论文精读
+  - Real-Time EXPO-FT 论文精读
   - 实时 VLA 强化学习精读
 url: "https://arxiv.org/abs/2609.18207v1"
 pdf: "zotero://open-pdf/library/items/V7RUUSWX"
@@ -28,7 +28,7 @@ related:
   - "[[EXPO-FT Real-Time]]"
 ---
 
-# RLT：实时 VLA 强化学习论文精读
+# Real-Time EXPO-FT：实时 VLA 强化学习论文精读
 
 > [!abstract] 一句话总结
 > **让慢 VLA 根据较早观测提出动作候选，让快 edit policy 在执行前根据最新观测修正候选，再由 Q 函数选择动作，并使 RL 训练中的时间对齐与部署一致。** 这篇论文的重点，是大模型存在推理延迟时，如何继续获得在线 RL 的可靠性收益。[^method]
@@ -38,7 +38,7 @@ related:
 - **来源**：用户提供的 Zotero 本地 PDF，17 页，包括主文、参考文献和附录 A–F；另核对作者项目页、arXiv 条目和项目页链接的代码仓库 README。
 - **覆盖级别**：全文。关键公式、方法图、表 I–IV 已结合 PDF 页面图像核对。
 - **版本边界**：本笔记以本地 **arXiv:2609.18207v1，2026-09-16** 为准；网络信息查阅于 **2026-09-29**。没有运行作者代码，也没有复现实验。
-- **命名说明**：“RLT”沿用本次阅读任务的简称；论文正式方法名是 **Real-Time EXPO-FT**。不要与其他涉及实时控制、noise steering 的论文混用。
+- **方法名称**：Real-Time EXPO-FT。
 - **表述约定**：“作者报告”指论文事实；“解读”指对方法的解释；“待核对”指原文中需要进一步确认的细节。
 - **已有笔记**：[[EXPO-FT]] 提供基础框架背景；[[EXPO-FT Real-Time]] 可作为逐式阅读的补充。本篇作为新建的独立精读卡。
 
@@ -87,7 +87,7 @@ RTC 用即将执行的旧动作前缀作为条件，让 VLA 在后台预测后�
 
 ### 1. 两种时间尺度、三项决策职责
 
-![[90-Attachments/RLT-2026/RLT-Figure2-method.png]]
+![[90-Attachments/Real-Time-EXPO-FT-2026/Real-Time-EXPO-FT-Figure2-method.png]]
 
 *原论文 Figure 2，PDF 第 4 页。左侧是部署中的异步生成与同步编辑，右侧是训练 backup 的可选噪声预筛选。*
 
@@ -344,7 +344,7 @@ RTC 训练时将一个 action chunk 切为：
 
 数值照录原表平均行。本文相较 EXPO-FT+RTC 提高 **14.5 个百分点**；相较无延迟 RLPD 提高 **14.8 个百分点**。不能据此单独断言“延迟模型优于所有无延迟版本”，因为论文没有给出每个方法完整、配对的无延迟最优配置。[^sim]
 
-![[90-Attachments/RLT-2026/RLT-TableII-simulation.png]]
+![[90-Attachments/Real-Time-EXPO-FT-2026/Real-Time-EXPO-FT-TableII-simulation.png]]
 
 *原论文 Table II，PDF 第 13 页，保留原始表注以便核对标粗规则。*
 
