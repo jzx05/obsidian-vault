@@ -30,7 +30,7 @@ aliases:
 url: "https://arxiv.org/abs/2604.23073v2"
 pdf: "zotero://open-pdf/library/items/2IRAJ7D9"
 ---
-
+*Off-policy 的关键，是能够用其他行为策略产生的经验，学习当前目标策略的价值和行为*
 # RLT：RL Token 论文精读
 
 > [!abstract] 一句话总结
