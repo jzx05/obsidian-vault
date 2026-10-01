@@ -1,0 +1,1588 @@
+===== PDF PAGE 1 =====
+     Steering Your Diffusion Policy with Latent Space
+                               Reinforcement Learning
+
+
+       Andrew Wagenmaker∗                 Mitsuhiko Nakamoto∗                      Yunchu Zhang∗
+            UC Berkeley                         UC Berkeley                   University of Washington
+
+ Seohong Park              Waleed Yagoub               Anusha Nagabandi               Abhishek Gupta∗
+  UC Berkeley         University of Washington                Amazon              University of Washington
+
+                                               Sergey Levine∗
+                                                 UC Berkeley
+
+
+
+
+          Abstract:  Robotic control policies learned from human demonstrations have
+          achieved impressive results in many real-world applications. However, in scenar-
+          ioswhereinitialperformanceisnotsatisfactory,asisoftenthecaseinnovelopen-
+          world settings, such behavioral cloning (BC)-learned policies typically require
+          collecting additional human demonstrations to further improve their behavior—
+          an expensive and time-consuming process.  In contrast, reinforcement learning
+          (RL) holds the promise of enabling autonomous online policy improvement, but
+          often falls short of achieving this due to the large number of samples it typically
+          requires. In this work we take steps towards enabling fast autonomous adaptation
+          ofBC-trainedpoliciesviaefficientreal-worldRL.Focusinginparticularondiffu-
+          sionpolicies—astate-of-the-artBCmethodology—wepropose    diffusionsteering
+          via reinforcement learning (DSRL): adapting the BC policy by running RL over
+          itslatent-noisespace. WeshowthatDSRLishighlysampleefficient,requiresonly
+          black-box access to the BC policy, and enables effective real-world autonomous
+          policy improvement.  Furthermore, DSRL avoids many of the challenges associ-
+          ated with finetuning diffusion policies, obviating the need to modify the weights
+          of the base policy at all. We demonstrate DSRL on simulated benchmarks, real-
+          world robotic tasks, and for adapting pretrained generalist policies, illustrating its
+          sample efficiency and effective performance at real-world policy improvement.
+          Website: https://diffusion-steering.github.io.
+
+1   Introduction
+
+Roboticlearningmethodshaveachievedimpressiveresultsonmanyreal-worldapplicationsbyshift-
+ingtheburdenofcontrollerdesignfromhumanengineeringtodata-drivenend-to-endlearning[1,2,
+3,4,5,6]. Learningpoliciesfromexpertdataviasupervisedlearning,oftenreferredtoasbehavioral
+cloning(BC),hasbeenparticularlyeffectiveintranslatinglarge,offlinedemonstrationdatasetsinto
+robotic control policies.  Such methods are appealing because of their simplicity, scalability, and
+applicability across a broad range of generative model parameterizations, ranging from diffusion or
+flow models [7,6] to autoregressive transformers [8]. However, since these methods require expert
+data to learn, they are unable to directly utilize experience collected during deployment.  In set-
+tingswheretheBCpolicydoesnotsolvethegoaltaskperfectly,as iscommoninmanyopen-world
+deployments, utilizing this experience to further refine and improve the policy is highly desirable.
+
+
+   ∗Core contributor. Please see appendix for individual contributions. Correspondence to: Andrew Wagen-
+maker{ajwagen@berkeley.edu}.
+
+===== PDF PAGE 2 =====
+Figure 1:  Overview of our proposed approach, Diffusion Steering via Reinforcement Learning
+(DSRL). StandarddeploymentofaBC-traineddiffusionpolicyπdp firstsamplesnoisew∼N(0,I)
+that is then denoised through the reverse diffusion process to produce an action a.  We propose
+modifyingtheinitialdistributionofw withanRL-trainedlatent-noisespacepolicyπW,thatinstead
+of choosing w ∼ N(0,I), chooses w to steer the distribution of actions produced by πdp in a
+desirable way, enabling highly sample efficient real-world adaptation of robot policies.
+
+Reinforcement learning (RL) can, in principle, achieve this type of policy improvement.  While
+learning policies via RL from scratch is often too inefficient for practical use, RL has served as an
+effectivefinetuningtoolindomainssuchaslanguagemodeling,showingimpressiveresultsadapting
+modelspretrainedonlargecorporaofoffline“demonstrations”[9,10,11,12]. However,thisfinetun-
+ingprocessisstillexpensiveintermsofbothcomputeandtime(i.e.,samples),makingitdifficultto
+directly apply to the adaptation of real-world robotic control policies. Given this, developing meth-
+ods for RL-based finetuning of pretrained BC policies that are simple, stable, broadly applicable,
+and efficient enough to apply to real-world robot learning has remained a persistent challenge.
+In this work, we take steps towards addressing this challenge, and seek to understand how we can
+utilize novel experience to adapt pretrained robotic control policies in a simple and efficient way.
+Focusing in particular on BC policies parameterized as diffusion models [13,14,15], which has
+become the de-facto standard policy parameterization in robotics [7,16,5,17,18,19,4,6,20], we
+propose a lightweight approach that overcomes many of the challenges faced by existing RL-based
+finetuning methods. In particular, rather than modifying theweights of a pretrained diffusion-based
+BCpolicy,weinsteadmodifyitssamplingprocess,alteringtheinputnoisedistributionthediffusion
+model utilizes to generate samples. We show that, by running RL over this input noise distribution,
+we can quickly learn to steer the policy’s behavior as new experience is collected online, and that
+this approach is stable and highly sample efficient, while being surprisingly expressive.  Our ap-
+proach relies only on forward passes of the denoising process and is fully black-box, not requiring
+direct access to the policy’s weights at all. This allows for the adaptation of policies through pure
+API access and eliminates the need for potentially unstable back-propagation through the diffusion
+chain, a primary challenge in applying standard RL finetuning to diffusion policies [21,22,23].
+Furthermore, our approach avoids the challenges associated with finetuning the large, complex pol-
+icy architectures often utilized in modern robot learning settings, and instead only requires training
+much smaller latent-space policies. See Figure1for an overview of our approach.
+Our main contribution is to formalize this diffusion steering process, which we refer to as diffusion
+steering via reinforcement learning (DSRL), and provide a practical instantiation that can be used
+for adapting robot policies in the real world. While we argue that virtually any RL algorithm can
+be utilized for diffusion steering, we develop an actor-critic-based procedure that takes advantage
+of structure in the diffusion policy to enable highly sample-efficient learning from both online and
+offline data. We empirically demonstrate the effectiveness of DSRL in both simulation and on real-
+world robotic embodiments, demonstrating state-of-the-art performance in adapting behavior both
+from online interaction and offline data. We show that our approach also leads to sample-efficient
+real-world refinement of robot policies, in some cases improving success from 20% to 90% with
+less than 50 episodes of online interaction. Furthermore, we demonstrate that our approach can be
+
+
+                                                           2
+
+===== PDF PAGE 3 =====
+used to improve the behavior of existing state-of-the-art generalist robot policies, in particular π0
+[6], in real-world deployment.
+
+2   Related Work
+
+Behavioral  cloning  and  diffusion  models  in  control  &  robotics.    BC  methods  have  seen
+widespread use throughout the control and robotics communities [24,25,26,27,28,29].  While
+we focus primarily on diffusion-based BC, other approaches—for example, autoregressive next-
+token prediction—have found success as well [1,30,31,3,2,32,33,8]. Diffusion-based BC has
+led to state-of-the-art results in real-world robotic domains ranging from single-task applications
+[7,16,5,17,18,19] to “generalist” policies [4,6,20]. Diffusion models have also been applied to
+control settings in a model-based fashion, enabling planning-based control [34,35,36,37,38,39,
+40,41]. In contrast to these works, our focus is not on developing better methodology for training
+diffusion policies, but on adapting already-trained diffusion policies as new experience is collected.
+Reinforcementlearningwithdiffusion. BeyondthepureBCsetting,manyworkshaveconsidered
+applying diffusion models in RL settings where the learner has a reward signal they wish to
+maximize.   In the purely offline setting,  approaches include training a diffusion policy on an
+objective weighted by the value of an action [42,43,44,45], optimizing a diffusion policy directly
+to maximize a reward [46,47,48,49,50,23], rejection sampling of the actions produced by the
+diffusion policy [51,52,53,54], in addition to several other approaches [55,56,57,58,59]. In the
+online setting, past work has applied PPO [60] to finetune the first few steps of a diffusion policy’s
+denoisingprocess[21],trainedthediffusionpolicybymatchingthescoreofthe     Q-function[61],or
+applied iterative BC to clone actions that lead to largeQ-function values [62,63,22]. Other works
+seek to post-process the outputs of a pretrained diffusion policy by learning an additive residual
+policy with RL [64,65].  Compared to these works, we take a different approach and, instead of
+modifyingthediffusionpolicy’sweightsorpost-processingtheactions,adjustthesamplingprocess
+by modifying the input noise distribution. As we will show, this leads to faster policy improvement
+and does not require access to the policy’s weights.
+Noise optimization in generative modeling. Our proposed approach optimizes the noise sampled
+at the start of the diffusion policy’s denoising process.   Other works have considered similar
+strategiesforimprovingthebehaviorofdiffusionmodels. Inimagediffusion,ithasbeenshownthat
+optimizing the initial noise of the diffusion process to maximize some metric on image quality can
+leadtosubstantialgainsinperformance[66,67,68]ormimictheeffectsofdiffusionguidance[69].
+In addition to considering a very different application domain, these works differ methodologically
+fromourworkasweconsiderapplyingRLtooptimizetheinitialnoise,whiletheseworksconsider
+non-RL based approaches. In the control domain, [70] trains a      normalizing flow-based policy [71]
+on offline data, then runs RL over the noise space of this policy to improve its performance online.
+Thekeydifferencebetweenthisworkandoursisthatweutilizeadiffusionorflowmatchingmodel
+rather than a normalizing flow.  Normalizing flows are invertible by construction, which ensures
+that the agent loses no expressivity over actions when optimizing the noise. As this property is not
+guaranteedtoholdfordiffusionmodels,itismuchlessclearthatoptimizingoverthenoisespaceof
+a diffusion policy is expressive enough for effective online adaptation. More importantly, diffusion
+models have seen much greater success in practice—while there are many examples successfully
+applying diffusion policies to robotic control,  normalizing flows have been shown to perform
+poorly in such settings [72,2]. Given this, developing practical approaches to effectively adapting
+diffusionmodelsbymodifyingtheirinputnoiseisbothatechnicaladvancementfrom[70],and,we
+believe, of much greater practical relevance.
+
+3   Preliminaries
+
+Markov  decision  processes.     A  Markov  Decision  Process  (MDP)  is  denoted  by  a  tuple
+M = (S,A,P,p0,r,γ), where S is a set of states, A a set of actions (which we assume to be
+
+
+                                                            3
+
+===== PDF PAGE 4 =====
+a subset of Rd), P  : S ×A → △S a transition kernel, p0 ∈ △S the initial state distribution,
+r :S×A→Rarewardfunction,andγ∈ [0,1]thediscountfactor. Anepisodebeginsbydrawing
+states0 ∼ p0, and proceeds with, at states, the agent choosing actiona, receiving rewardr(s,a),
+and transitioning tos′ ∼ P(· | s,a).  A policy π : S → △A denotes a mapping from states to
+actions. TheQ-function for policyπ,Qπ(s,a), denotes the expected discounted return of policyπ
+from taking actiona in states,Qπ(s,a) :=Eπ[Pt≥0γtr(st,at)|s0 =s,a0 =a]. The typical
+objective in RL is to find a policy that achieves maximum expected discounted return.
+Diffusionmodelsandflowmatching.Diffusionmodelsaregenerativemodelsthataimtotransform
+an easy-to-sample-from distribution into a more complex goal distribution q(x0) [13,14].  While
+various instantiations exist, denoising diffusion [14,15] has emerged as perhaps the most popular.
+Denoising diffusion models this transformation process with a distribution pθ(x0) parameterized
+aspθ(x0) =R pθ(x0:T)dx1:T, forpθ(x0:T) = pθ(xT)·QTt=1p(t)θ  (xt−1|xt), and typically takes
+p(t)θ  (xt−1 | xt) to be a normal distribution.  The forward diffusion process adds noise to samples
+x0∼q(x0), and trains a networkϵ(t)θ   to denoise these samples. The reverse diffusion process—the
+denoising or sampling process—begins by sampling  xT ∼N(0,I), and then applies the update
+
+                          xt−1 =αt(xt−βtϵ(t)θ  (xt))+σtϵt,   ϵt∼N(0,I),                               (1)
+for αt,βt, and σt some coefficients. This ultimately produces a “denoised” samplex0 distributed
+approximately as q(x0).  The reverse diffusion process can be run with both σt > 0 (typically
+referred to as DDPM sampling [14]) or     σt = 0 (DDIM sampling [15]). Notably, DDIM sampling
+makes the reverse process deterministic given the initial noise sample xT  and, furthermore, can
+often lead to more efficient generation by reducing the number of required denoising steps [15],
+a property especially useful in real-world robotic deployment where it is critical that actions are
+generated at a high enough control frequency [7].
+Beyond denoising diffusion, flow matchingis a similar generative modeling technique—also based
+on an iterative denoising procedure—that has demonstrated impressive results across a range of
+domains [73,74,75,6,23]. While a full discussion of flow matching is beyond the scope of this
+work (see e.g.  [76]) we highlight that, similar to denoising diffusion, flow matching operates by
+first sampling noise from some tractable distribution, and then processes this noise through a (by
+construction) deterministic process to produce a sample from a goal distribution.
+Behavioral cloning with diffusion and flow policies. BC aims to learn a policy that models the
+state-conditional distribution of actions from a dataset of demonstrationsD ={(si,ai)}Ni=1. This
+is simply a generative modeling problem and diffusion models or flow matching can be applied
+directly,withx0←ai andtheBCpolicy,πdp,theentiredenoisingprocess,(1). Asnoted,forfixed
+input noisexT ← w, a DDIM or flow-based policy is a deterministic process.  Given this, for a
+diffusion policy πdp utilizing DDIM sampling or a flow-based policy, we defineπWdp : S×W →
+A the deterministic output of the denoising process at state s when input noise w initializes the
+denoising process, and denote byW :=Rd the latent-noise space.
+Problem setting. In this work we assume we are given a pretrained diffusion policy πdp, and our
+goal is to adapt its behavior to maximize some rewardr in environmentM, the standard objective
+of RL. While we do not make explicit assumptions on the behavior ofπdp, for our approach to be
+effectiveπdp mustbe“steerable”inasensethatwillbecomeclear(pleaseseeSection5.6forfurther
+discussionofwhenπdp issteerable). Weconsiderboththeonlinesetting—wherethelearnercanin-
+teractwithM—aswellastheofflinesetting—wherethelearnerisgivenadatasetoftransitionsfrom
+M. We assume we may select anys∈S andw ∈W and observeπWdp(s,w), but do not assume
+any other access toπWdp (for example, its weights or intermediate steps in its denoising process).
+
+4   Diffusion Steering via Reinforcement Learning
+
+In typical operation of a diffusion policy,w is sampled from a standard Gaussian,w ∼ N(0,I),
+and processed through πWdp to produce an output action. πWdp is trained so that the resulting action
+
+                                                         4
+
+===== PDF PAGE 5 =====
+distribution,a∼ πWdp(s,w) forw∼N(0,I), matches the action distribution of the demonstration
+data at s.  At deployment, this only holds true, however, if w ∼ N(0,I)—if  w is chosen some
+other way,πdp will not necessarily produce actions that match the distribution of the demonstrator.
+This suggests a straightforward way to modify the behavior of πdp is to modify the distribution
+of w, and instead of w ∼ N(0,I), choose w so that the resulting action a ← πWdp(s,w) leads
+to a desired result (see Figure2). This observation forms the backbone of our proposed approach,
+diffusion steering: rather than modifying the weights of the diffusion policy or postprocessing its
+output,diffusionsteeringsimply“steers”thediffusionpolicytoproducedesiredactionsbyaltering
+its input noise distribution.
+
+4.1   Diffusion Steering as Latent-Noise Space Policy Optimization
+
+While selectingw may give us some control over the output ofπdp, it remains to determine which
+w we should choose. To answer this, we propose reinterpreting the role ofπWdp from a policy to an
+action space transformation. At any states, we can produce an actiona∈A by selectingw∈W
+and settinga← πWdp(s,w). We can think of this mapping as transforming the action space ofM
+from the original action spaceA to the latent-noise spaceW. In particular, defining
+              PW(·|s,w) :=P(·|s,πWdp(s,w))    and   rW(s,w) :=r(s,πWdp(s,w)),
+weseethatMW := (S,W,PW,p0,rW,γ)formsatransformedversionofouroriginalMDP,which
+we refer to as the latent-action MDP. Notably, we can treat interaction withMW just as we would
+treatinteractionwithM,completelyblack-boxingthecontributionofπWdp—wenowtakeactionsin
+W, and filter them throughπWdp to obtain some action inA which we play inM, but this filtering
+process is completely encapsulated in the transformed environment.  Given this, we may consider
+πWdp simply part of the environment, and choosing w reduces to a standard policy optimization
+problem overMW, allowing us to apply virtually any RL algorithm to learn a latent-noise space
+policy. Werefertothisprocedure—adaptingthebehaviorof  πdp byrunningRLoveritslatent-noise
+space—as  DiffusionSteering viaReinforcementLearning (DSRL).
+Computational efficiency of DSRL. Typical policy op-
+timization procedures require back-propagating through
+a policy to compute a gradient direction in which to
+update the parameters.   Such methods are challenging
+to apply to diffusion policies, however, as the diffusion
+policy  generates  actions  via  multi-step  denoising  (1),
+and  back-propagation  through  this  entire  process  is
+computationally   intensive   and   numerically   unstable            Figure 2:  By selecting which point in
+[21,22,23].  D                   SRL avoids this issue entirely by liftingthelatent-noisespacetodenoise,wecan
+policy optimization from the diffusion policy itself to               steertheactionproducedbyπdp toade-
+a secondary policy operating in the diffusion policy’s                sired mode.  At the same time, differ-
+latent-noise  space.     This  latent-space  policy  can  be          ent points in the latent-noise space may
+parameterized in whatever form is most convenient, and                in some cases be denoised to the same
+only requires forward passes of the diffusion policy’s                pointintheoriginalactionspace,allow-
+denoising process to optimize.  This also allows DSRL                 ingonetoinferthebehaviorofnoiseac-
+to circumvent the need to optimize large diffusion poli-              tionsw2 andw3 ats given only obser-
+                                                                      vation (s,a′), forming the basis of our
+cies common in modern applications,  yielding further                 noise aliasing approach (Section4.2).
+computational  improvements  over  standard  finetuning
+procedures,  and reduces the model access required by DSRL to only choosing w ∈ W  and
+computing a ← πWdp(s,w), rather than requiring access to the weights of πWdp or intermediate
+steps within the denoising process.  Such weak access could enable, for example, adaptation of
+proprietarymodelswherethebaseweightsarenotpubliclyavailable,oradaptationoverAPIaccess.
+
+4.2   Efficient DSRL with Noise Aliasing
+
+While in principle DSRL can be instantiated with virtually any RL algorithm, in this section we
+introduce an approach which makes particular use of the diffusion policy’s structure to increase
+
+
+                                                         5
+
+===== PDF PAGE 6 =====
+sample efficiency.  Our approach builds off standard actor-critic algorithms [77,78,79] which, in
+our setting, would require fitting a critic,Q :S×W →R, that quantifies the value of latent-noise
+actions, and an actor, π : S → △W, which maps states to high value latent-noise actions.  Such
+anapproachcanbeappliedinonlinelearning—wherewegeneratelatent-noiseactions  w ourself—
+but fails to apply in standard offline learning settings, where we are given a dataset of transitions
+(s,a,r,s′)labeledwithactionsintheoriginalactionspace,ratherthanthelatent-noiseactionspace,
+astheaboveactor-criticprocedurerequires. Astandardapplicationofanactor-criticalgorithmdoes
+not, furthermore, fully exploit the structure of the diffusion policy. There may existw′ ̸= w such
+thatπWdp(s,w)≈πWdp(s,w′)—indeed,wewouldexpectadiffusionpolicytoexhibitthisbehaviorin
+settings where the demonstrator has a relatively narrow action distribution, causing manyw to map
+to the samea. As we assume sampling access to πWdp, we can in principle infer that πWdp(s,w) ≈
+πWdp(s,w′), which could allow us, for example, to determine the behavior of MW when taking
+actionw′ without ever actually taking actionw′, as illustrated in Figure2. Exploiting this aliasing
+behavior promises to reduce the amount of exploration over the latent-noise space required to learn
+inMW, yet standard actor-critic algorithms fail to take advantage of this. To address these issues,
+we propose an instantiation of DSRL,noise-aliased DSRL, which we state in Algorithm1.
+
+Algorithm 1Noise-Aliased Diffusion Steering via Reinforcement Learning (DSRL-NA)
+ 1: input: pretrained diffusion policyπWdp, offline dataDoff and/or online environmentM
+ 2: Initialize replay bufferB←Doff,A-criticQA, latent-noise criticQW, latent-noise actorπW
+ 3: fort = 1,...,T do                                                  (QA(s,a)−r−γ ¯QA(s′,a′))2
+ 4:       UpdateQA: minQAE(s,a,r,s′)∼B,a′∼πWdp(s′,πW(s′))
+ 5:       UpdateQW: minQWEs∼B,w∼N(0,I)[(QW(s,w)−QA(s,πWdp(s,w)))2]
+ 6:       UpdateπW: maxπWEs∼BQW(s,πW(s))
+ 7:       if access to online environmentM then
+ 8:             Sample latent-noise actionwt∼πW(st) and computeat←πWdp(st,wt)
+ 9:             Playat inM, observert and next statest+1, and add(st,at,rt,st+1) toB
+
+DSRL-NA maintains two critics, QA  : S ×A → R and QW  : S ×W → R.  QA is trained
+via temporal-difference learning on the original action space, and is therefore able to incorporate
+standard offline data withA-actions. QW operates on the latent-noise action space and distillsQA
+bysamplingw∼N(0,I)andgeneratingthecorrespondingA-action,a←πWdp(s,w). Thisallows
+QW to internalize the dynamics information encoded within QA and, furthermore, map the value
+of latent-noise actions that have never been taken to the value of correspondingA-actions that have
+been taken, fully exploiting the aliasing nature ofπWdp.
+We remark that, in the purely offline setting, ifπdp is trained on the same offline datasetDoff as
+DSRL-NA, then DSRL-NA naturally handles conservatism.  When using standard diffusion policy
+training, by constructionπWdp will only output in-distribution actions, which implies that anyw will
+be mapped byπWdp to an in-distribution action. Since DSRL-NA only queriesQA on actions inDoff
+andactionsproducedbyπWdp,itthereforenaturallyavoidsqueryingthevalueofunseenactions,and
+achieves this while allowing πW to be optimized in an unrestricted manner over the latent-noise
+action space. Notably, this enables conservative policy optimization without explicitly enforcing a
+conservatism penalty, as is typically done in offline RL [80,81,82,83].
+
+5   Experiments
+
+In our experiments, we evaluate DSRL on simulated environments—in online (Section5.1), offline
+(Section5.2), and offline-to-online (Section5.3) settings—and real-world robotic control settings
+(Section5.4). We also demonstrate that D                       SRL enables steering of generalist robot policies, in both
+simulation and the real world (Section5.5), and in Section5.6investigate the design decisions crit-
+ical to DSRL. Throughout this section we instantiate DSRL with DSRL-NA, as well as by applying
+SAC [79] directly to the latent-action MDP    MW (which we refer to as DSRL-SAC), and evaluate
+
+
+                                                          6
+
+===== PDF PAGE 7 =====
+  Figure 3: DSRL enables online adaptation of pretrained diffusion policies onOpenAI  Gym[85].
+
+
+
+
+
+
+
+
+
+   Figure 4: DSRL enables online adaptation of pretrained diffusion policies onRobomimic [84].
+
+
+DSRL’sperformanceacrossbothdiffusionpolicies(withDDIMsampling)andflow-basedpolicies.
+Please see the appendix for further details on all experiments.
+
+5.1    DSRL Enables Efficient Online Adaptation of Diffusion Policies
+
+We first study the online adaptation setting, where we assume we are given a diffusion policyπdp
+pretrained on demonstration data, and our goal is to adapt the behavior ofπdp to maximize a given
+reward using only online samples.  We evaluate on the Robomimic benchmark [84], a challeng-
+ing robotic manipulation benchmark, and three different tasks from the OpenAI  Gym benchmark
+[85].     In all cases other than      Robomimic  Square and Transport, we set πdp to the diffusion
+policycheckpointsprovidedbyRenetal.[21],whilefor     SquareandTransportwetrainaslightly
+higher-performingbasediffusionpolicy. Wecompareagainstfiveotherstate-of-the-artmethodsfor
+RL with diffusion policies, three of which—D  PPO [21], I      DQL [52], and D      QL [46]—directly seek
+to adapt the behavior of πdp online, and two—D  IPO [62] and Q      SM [61]—which utilize diffusion
+policies but learn from scratch (see AppendixC.1for additional details). Each experiment is aver-
+agedover5seeds,andallbutTransportutilizeDSRL-NA—for  TransportweutilizeDSRL-SAC.
+Our results are given in Figures3and4. As these figures illustrate, D                           SRL is not only able to effec-
+tively modify the base policy’s behavior, achieving near-optimal behavior on each task and demon-
+strating that diffusion steering is an expressive approach for policy adaptation, but also requires a
+substantially lower number of samples than existing approaches—at least a 5-10 × improvement in
+efficiency—to reach this level of performance.
+
+5.2    DSRL Enables Efficient Offline Adaptation of Diffusion Policies
+
+We next turn to the offline setting, evaluating how well the DSRL-NA variant of DSRL can learn
+from offline data. We evaluate on 10 tasks from theOGBench offline RL benchmark [86], covering
+a variety of locomotion and manipulation settings.   In all cases we utilize the provided offline
+dataset to trainπdp, then freezeπdp and apply DSRL-NA on this same offline dataset. We compare
+against10differentbaselines: Gaussian-policybased BC (“BC (N)”), IQL [81],and R      EBRAC [87],
+diffusion-policybasedIDQL[52],S      RPO[58],andC      AC[48],andflow-policybasedF      AWAC,FBRAC,
+IFQL (flow-based variants of [88], [46], and I             DQL, respectively), FQL [23], and flow-based B      C (the
+base diffusion policy used by DSRL, “BC (πdp)”). These baselines cover a wide range of standard
+offline RL methods, including methods that utilize diffusion or flow-based policies (e.g., FQL).
+Our results are given in Table1.  All baseline values, with the exception of B           C (πdp), are taken
+from Park et al. [23], and D      SRL and BC (πdp) are averaged over 4 random seeds.  We see that
+DSRL achieves state-of-the-art performance on approximately half the tasks, demonstrating its
+
+
+                                                            7
+
+===== PDF PAGE 8 =====
+                                    Table 1: DSRL enables effective adaptation of flow policies from offline data onOGBench[86].
+
+                                 effectiveness at learning from offline data.   We highlight in particular that DSRL substantially
+                                 improves over BC (πdp)—the performance of   πdp before steering—again illustrating the large
+                                 increase in policy performance diffusion steering can produce, even when utilizing offline data . It
+                                 isnotablethatthesame DSRL-NA methodthatweuseinouronlineRLexperimentsdirectlyserves
+                                 as a highly effective offline RL method without modification.
+
+                                 5.3    DSRL Enables Efficient Offline-to-Online Adaptation of Diffusion Policies
+
+                                 The results from Sections5.1and5.2demonstrate that  D                                    SRL  can effectively steer diffusion
+                                 policies  using  both  online  interactions  and  offline  data.    Here  we  investigate  whether  DSRL
+                                 is an effective algorithm for offline-to-online settings.   We consider again the Robomimic  Can
+                                 and  Square  tasks  of  Section5.1,
+                                 andasbaselinescompareagainsttwo
+                                 standard  approaches  for  offline-to-
+                                 online RL, RLPD [89] and C      AL-QL
+                                 [90].   We run D      SRL exactly as de-
+                                 scribed  in  Algorithm1,  with             Doff
+                                 set to the Robomimic Multi-Human
+                                 demonstration datasets.   Our results               Figure 5:  DSRL can make effective use of offline data to
+                                 aregiveninFigure5. Ascanbeseen,                     speed up online learning.
+                                 including the offline data improves
+                                 the sample complexity of DSRL by a factor of approximately 2×, demonstrating that DSRL can
+                                 indeed effectively leverage offline data to speed up learning. In contrast, standard offline-to-online
+                                 RL approaches are not able to learn at all on these tasks.
+
+                                 5.4   Adapting Real-World Single- and Multi-Task Robot Policies with DSRL
+
+                                 Inthissection,wedemonstratethatDSRLenablesreal-worldimprovementofrobotcontrolpolicies.
+                                 Weevaluatetheperformanceof DSRL intwosettings: steeringasingle-taskdiffusionpolicytrained
+                                 onanarrowsetofexpertdemonstrations,andsteeringamulti-taskdiffusionpolicytrainedonamuch
+                                 morediversesetofdemonstrations. Forallexperiments,wefirstrolloutthepretraineddiffusionpol-
+                                 icyπdpntimes(n = 10forsingle-taskexperiments,and20formulti-taskexperiments),thenbegin
+                                 the online RL training, utilizing DSRL-SAC and initializing the replay buffer with the data from
+                                 these rollouts ofπdp. As a baseline, we run RLPD [89], which has been shown to achieve excellent
+                                 performanceonreal-worldrobotlearningproblems[91,92]. Inallcaseweusea0-1sparsereward.
+
+                                 DSRL  steering  of  single-task  diffusion  policy.
+                                 For  our  single-task  experiment,   we  consider  a                        πdp       RLPD    RLPD +interventions   DSRL
+                                 pick-and-place task, where the objective is to pick                         2/10     0/10          0/10         9/10
+                                 up a cube and place it in a bowl (see Figure7(a)).
+                                 We run on a Franka Emika Panda robot arm [93],                          Table2: Performanceofsingle-taskdiffusion
+                                 and train the base policy on 10 human demonstra-                        policyπdp,RLPD,andDSRLsteeringofπdp.
+                                 tions. For the RLPD baseline, we utilize the human
+                                 demonstrations as the offline dataset to initialize the algorithm.  We also consider an additional
+                                 variant of RLPD, where a human periodically intervenes to correct RLPD’s actions, similar to the
+                                 proceduredescribedin[92]. Werunallmethodsfor3500onlinesteps(approximately40episodes).
+
+
+                                                                                                 8
+
+Task                                           BC(N)  BC(πdp)   IQL   REBRAC   IDQL   SRPO   CAC   FAWAC  FBRAC   IFQL    FQL   DSRL
+antmaze-large-navigate-singletask          0±0     0±0    48±9   91±10    0±0    0±0   42±7    1±1    70±20  24±17  80±8  40±29
+antmaze-giant-navigate-singletask          0±0     0±0    0±0   27±22    0±0    0±0    0±0    0±0    0±1    0±0    4±5    0±0
+humanoidmaze-medium-navigate-singletask   1±0     0±0    32±7   16±9    1±1    0±0   38±19   6±2    25±8   69±19  19±12  34±20
+humanoidmaze-large-navigate-singletask     0±0     0±0    3±1    2±1     0±0    0±0    1±1    0±0    0±1    6±2    7±6   10±12
+antsoccer-arena-navigate-singletask        1±0     0±0    3±2    0±0     0±1    0±0    0±0    12±3   24±4   16±9   39±6   28±9
+cube-single-play-singletask                3±1     3±3    85±8   92±4   96±2  82±16  80±30   81±9   83±13   73±3   97±2  93±14
+cube-double-play-singletask                0±0     0±0    1±1    7±3    16±10   0±0    2±2    2±1    22±12   9±5   36±6  53±14
+scene-play-singletask                      1±1     0±0    12±3   50±13   33±14   2±2   50±40   18±8   46±10   0±0   76±9   88±9
+puzzle-3x3-play-singletask                 1±1     0±0    2±1    2±1     0±0    0±0    0±0    1±1    2±2    0±0   16±5   0±0
+puzzle-4x4-play-singletask                 0±0     0±0    5±2    10±3    26±6   7±4    1±1    0±0    5±1   21±11  11±3  37±13
+
+===== PDF PAGE 9 =====
+                           Figure 6: Real-world robot tasks for DSRL adaptation.
+
+
+
+
+
+
+
+
+
+Figure 7:  DSRL efficiently improves performance of multi-task BC policy trained on Bridge V2
+dataset on real-world WidowX robot.
+
+OurresultsaregiveninTable2,whereweseethatD           SRLisabletoquicklyimprovetheperformance
+of πdp from 20% to nearly 100%. In contrast, RLPD is unable to learn at all. We note that while
+augmenting RLPD with human interventions does lead to more effective behavior than standard
+RLPD, it is still unable to successfully solve the task.  This not only shows that DSRL is sample-
+efficient enough to make adapting real-world diffusion policies practical, but also shows that, given
+some demonstration data, rather than using this data to initialize RLPD, a much more effective
+approach is to first train a diffusion policy on this data then run DSRL on this diffusion policy.
+
+DSRL on multi-task diffusion policy.    Next, we study if DSRL can adapt multi-task real-world
+diffusion policies. We first train a diffusion policy on the Bridge V2 dataset [94]. The Bridge V2
+dataset contains over 60,000 robotic teleoperation trajectories collected on a diverse set of manipu-
+lationtasksontheWidowX2506-DoFrobotarm. PretrainingonBridgeendowsπdp withavariety
+of useful manipulation behaviors, yet such pretrained policies often still struggle when deployed in
+novel scenes. Here we parameterizeπdp with the DiT policy architecture proposed by Dasari et al.
+[19]—a state-of-the-art transformer-based diffusion policy.
+We evaluate on three tasks— Pick-and-Place, Drawer  Closing, and Block  Stacking—as il-
+lustratedinFigure7(b)-(d). Our resultsaregivenin Figure6,wherewe plottheperformanceof the
+learned policies averaged over 20 evaluations for Pick-and-Place, and 10 for the other tasks. As
+can be seen, using a very small number of online adaptation steps (100-150 episodes), we are able
+to improve the performance ofπdp significantly for each task; in contrast, RLPD is unable to learn
+at all. These results demonstrate the ability of DSRL to steer a real-world multi-task robotic control
+policy with sample efficiency high enough to make real-world adaptation practical.
+
+5.5   Steering Pretrained Generalist Robot Policies with DSRL
+
+We next evaluate if DSRL can steer larger pretrained “generalist” policies.  Here, we considerπ0
+[6], a state-of-the-art generalist robot policy.    π0 is a 3.3B parameter model, trained to respond to
+language commands, and utilizes a VLM-based backbone and flow-based action head.  Standard
+
+                                                           9
+
+===== PDF PAGE 10 =====
+                                                                              Task                π0        DSRL
+                                                                              Turn on
+                                                                              toaster             5/20     18/20
+                                                                              Put spoon
+                                                                              on plate          15/20    19/20
+Figure 8: DSRL enables adaptation of π0 [6] on    Libero and                Figure 9: Real-world performance
+Alohasimulation tasks.                                                      ofπ0 andπ0 steered with DSRL.
+
+finetuning of policies of this size is challenging due to their scale and, furthermore, applying RL to
+π0 is non-trivial due to its high-dimensional action space— π0 uses an action chunk size of 50 and
+each action is 32-dimensional, resulting in a total action space dimension of 1,600.
+We first evaluate DSRL-SAC steering of π0 on two simulation tasks:  (i) the Libero [95] ma-
+nipulation benchmark, where we study a pick-and-place task from the Libero-90 suite as the
+downstream task, and (ii) AlohaTransferCube [96], a challenging bimanual manipulation task
+that requires high precision. We compare against two baselines: RESIP [64], a residual RL-based
+method, and V-GPS [54]. Both R      ESIP and V-GPS require only black-box access to the pretrained
+policy,andaimtoimproveitbypost-processingtheactions. Inallcasesweuseoff-the-shelfpublic
+checkpoints for π0 and average over 3 seeds. As shown in Figure8, D               SRL dramatically improves
+π0’s performance—for example, on  Libero, improving from≈20% to≈100% after only≈10,000
+online  samples—demonstrating  the  effectiveness  of  diffusion  steering  for  adapting  pretrained
+generalist policies.  In contrast, neither RESIP nor V-GPS are able to significantly improve the
+performance of π0. We would like to note that both tasks we study are extremely challenging for
+RL agents due to their complex nature—including high control frequency, long horizons, large
+observation and action spaces, and sparse rewards. The effectiveness of DSRL in such settings, as
+compared to approaches such as RESIP or V-GPS which utilize more traditional RL techniques,
+underscores the advantages of running RL over the latent-noise action space in settings where
+traditional RL is challenging, and DSRL’s ability to more effectively exploit the pretrained policy’s
+behavior than approaches which rely on post-processing the pretrained policy’s actions.
+We next evaluate DSRL-SAC steering of π0 in the real world.  We utilize the publicly available
+checkpoint of π0 trained on the DROID dataset [97], and deploy on a Franka robot arm.  For our
+evaluation we consider two tasks: turning on a toaster, and picking up a spoon and placing it on
+a plate (see Figure7(e) and (f)). We run D               SRL for 80 online episodes (∼11000 total steps) on the
+toastertask,and65onlineepisodes(∼10000totalsteps)onthepick-and-placetask. Weevaluatethe
+performance of the baseπ0 policy, and the final steered policy, and give the results in Figure9. As
+these results illustrate, DSRL is able to significantly improve the performance ofπ0 in a relatively
+smallnumberofsamplesonreal-worldtasks. Tothebestofourknowledge,thisisthefirstsuccessful
+demonstration of real-world RL-based finetuning ofπ0.
+
+5.6   Understanding Diffusion Steering
+
+Finally, we seek to understand which design decisions are critical to DSRL. We first study the im-
+portanceofnoisealiasing, DSRL-NA,ascomparedto DSRL-SAC. While DSRL-NA hasadvantages
+over DSRL-SAC in that it can incorporate offline data, we are interested in whether it also improves
+the performance of purely online learning. In Figure10we compare D                  SRL-NA and DSRL-SAC on
+Robomimic  Square. As can be seen, while DSRL-SAC is still able to learn, it requires≈2× more
+samples than DSRL-NA, demonstrating the importance of noise aliasing for sample efficiency.
+Wenextconsiderhowthebasepolicy,πdp,affectstheperformanceofDSRL. Wevarythreefeatures
+of πdp: its size, the quality of data it was trained on, and the number of epochs it was trained for.
+Forallablations,werunontheRobomimic  Canenvironment. Inallplots,thedashedlineindicates
+the performance ofπdp without steering. Please see AppendixAfor additional ablations.
+Toinvestigatetheeffectofthesizeofπdp on DSRL,weconsiderparameterizingπdp asanMLPand
+varyingitshiddenlayerwidthwhilekeepingthetrainingdatafixed. WeillustrateourresultsinFig-
+
+
+                                                         10
+
+===== PDF PAGE 11 =====
+Figure10: DSRL-NAim-          Figure  11:   Sensitivity    Figure  12:   Sensitivity    Figure  13:   Sensitivity
+proves on DSRL-SAC in         of DSRL to πdp’s hid-of  DSRL  to quality of              of DSRL to number of
+online setting.               den layer width.             dataπdp trained on.          epochsπdp trained on.
+
+ure11,whereweseethatallmodelsizescanbesuccessfullysteered,despitetheinitialperformance
+ofπdp varyingsignificantly. Wealsohighlightthatatsizesof512and1024theperformanceofπdp
+is essentially identical, yet DSRL is able to steer the 1024 model more quickly than the 512 model.
+We hypothesize that this may be due to the higher capacity of the 1024 model enabling it to more
+effectively capture diverse, potentially successful behaviors.
+To study the importance of data quality, we utilize the splits given in the Multi-Human dataset for
+Robomimic  Can, which divides the data into sets collected by experienced operators (“Better”),
+adequate operators (“Okay”), and inexperienced operators (“Worse”). We train a newπdp on each
+split, and use this as the base policy for DSRL. Our results are given in Figure12. We see that the
+performanceofπdpisaffectedsignificantlybythequalityofdataitistrainedon,yettheperformance
+of DSRL only degrades for the Worse split, and quickly recovers to match its performance on the
+othersplits. Thisdemonstratestherobustnessof DSRL tothequalityofπdp—whileitsperformance
+may be somewhat affected initially ifπdp performs poorly, as long asπdp still exhibits some task-
+solving behavior, DSRL is able to successfully steer it to solve the task.
+Finally, we consider whether the number of epochs πdp was trained on affects the performance of
+πdp. Onemighthypothesizethatthelargerthenumberofepochsπdp istrainedfor,themoredifficult
+it will be to steer, asπdp becomes increasingly overfit to the training data. To test this, we trainπdp
+for 3000, 6000, and 9000 epochs, and run DSRL on each. As can be seen in Figure13, the number
+ofepochsπdp istrainedon(whileaffectingtheperformanceofπdp somewhat)hasalmostnoeffect
+on the performance of DSRL, suggesting that DSRL is able to effectively steer policies that may be
+overfit to the demonstration data.
+
+6   Discussion
+
+Diffusion policies have seen widespread success in real-world robotic control problems, yet de-
+veloping efficient and stable approaches to improve them in deployment has remained a persistent
+challenge. In this work we have proposed a method, DSRL, which enables efficient RL-based im-
+provement of diffusion policies, and demonstrates strong performance in both simulated and real-
+world settings. We believe this work opens the door for several interesting follow-up directions:
+
+        •While in this work we have focused on optimizing the input noise, one could consider, for
+          example,alsomodifyingtheinputobservationorpromptgiventothepolicy. Canthislead
+          to effective policy improvement as well, and perhaps enable DSRL-like improvement with
+          autoregressive transformer-based policies?
+        •While we have focused on control domains, the underlying principle of D SRL—running
+          RLoverthelatent-noisespaceofadiffusionmodeltooptimizesomeobjective—mayhave
+          much broader potential.  Could DSRL be applied to, for example, image generation or
+          protein modeling, other domains where diffusion models have found much success?
+        •What are the theoretical properties of diffusion steering? Can we make any claims about
+          theexpressivityofthenoise-spaceoptimizationweemployorthestructureofthediffusion
+          policy’s noise space and ease of learning a policy over it?
+
+
+
+                                                         11
+
+===== PDF PAGE 12 =====
+Acknowledgments
+
+This research was partly supported by ONR N00014-22-1-2773 and N00014-25-1-2060. YZ, AG
+and WY are partly supported by funding from Amazon.  We would like to thank Pranav Atreya,
+Homer Walke, and Laura Smith for their advice on theπ0 setup. This research used the Savio com-
+putationalclusterresourceprovidedbytheBerkeleyResearchComputingprogramatUCBerkeley.
+
+References
+ [1]S. Stepputtis, J. Campbell, M. Phielipp, S. Lee, C. Baral, and H. Ben Amor.   Language-
+      conditioned imitation learning for robot manipulation tasks. Advances in Neural Information
+      Processing Systems, 33:13139–13150, 2020.
+
+ [2]N. M. Shafiullah, Z. Cui, A. A. Altanzaya, and L. Pinto.  Behavior transformers: Cloning    k
+      modes with one stone. Advances in neural information processing systems, 35:22955–22968,
+      2022.
+
+ [3]J.Gu,S.Kirmani,P.Wohlhart,Y.Lu,M.G.Arenas,K.Rao,W.Yu,C.Fu,K.Gopalakrishnan,
+      Z.Xu,etal. Rt-trajectory: Robotictaskgeneralizationviahindsighttrajectorysketches. arXiv
+      preprint arXiv:2311.01977, 2023.
+
+ [4]O. M. Team, D. Ghosh, H. Walke, K. Pertsch, K. Black, O. Mees, S. Dasari, J. Hejna,
+      T. Kreiman, C. Xu, et al.   Octo:  An open-source generalist robot policy.   arXiv preprint
+      arXiv:2405.12213, 2024.
+
+ [5]T.Z.Zhao,J.Tompson,D.Driess,P.Florence,K.Ghasemipour,C.Finn,andA.Wahid. Aloha
+      unleashed: A simple recipe for robot dexterity. arXiv preprint arXiv:2410.13126, 2024.
+
+ [6]K.Black,N.Brown,D.Driess,A.Esmail,M.Equi,C.Finn,N.Fusai,L.Groom,K.Hausman,
+      B. Ichter, et al.  π0:  A vision-language-action flow model for general robot control.  arXiv
+      preprint arXiv:2410.24164, 2024.
+
+ [7]C.Chi,Z.Xu,S.Feng,E.Cousineau,Y.Du,B.Burchfiel,R.Tedrake,andS.Song. Diffusion
+      policy: Visuomotorpolicylearningviaactiondiffusion. TheInternationalJournalofRobotics
+      Research, page 02783649241273668, 2023.
+
+ [8]M. J. Kim, K. Pertsch, S. Karamcheti, T. Xiao, A. Balakrishna, S. Nair, R. Rafailov, E. Foster,
+      G. Lam, P. Sanketi, et al.  Openvla:  An open-source vision-language-action model.  arXiv
+      preprint arXiv:2406.09246, 2024.
+
+ [9]L. Ouyang, J. Wu, X. Jiang, D. Almeida, C. Wainwright, P. Mishkin, C. Zhang, S. Agarwal,
+      K.Slama,A.Ray,etal. Traininglanguagemodelstofollowinstructionswithhumanfeedback.
+      Advances in neural information processing systems, 35:27730–27744, 2022.
+
+[10]Y.Bai,A.Jones,K.Ndousse,A.Askell,A.Chen,N.DasSarma,D.Drain,S.Fort,D.Ganguli,
+      T.Henighan,etal. Trainingahelpfulandharmlessassistantwithreinforcementlearningfrom
+      human feedback. arXiv preprint arXiv:2204.05862, 2022.
+
+[11]K. Team, A. Du, B. Gao, B. Xing, C. Jiang, C. Chen, C. Li, C. Xiao, C. Du, C. Liao, et al.
+      Kimik1.5: Scalingreinforcementlearningwithllms. arXivpreprintarXiv:2501.12599,2025.
+
+[12]D. Guo, D. Yang, H. Zhang, J. Song, R. Zhang, R. Xu, Q. Zhu, S. Ma, P. Wang, X. Bi, et al.
+      Deepseek-r1:  Incentivizing reasoning capability in llms via reinforcement learning.   arXiv
+      preprint arXiv:2501.12948, 2025.
+
+[13]J. Sohl-Dickstein, E. Weiss, N. Maheswaranathan, and S. Ganguli. Deep unsupervised learn-
+      ing using nonequilibrium thermodynamics. In International conference on machine learning,
+      pages 2256–2265. pmlr, 2015.
+
+                                                       12
+
+===== PDF PAGE 13 =====
+[14]J. Ho, A. Jain, and P. Abbeel.  Denoising diffusion probabilistic models.        Advances in neural
+      information processing systems, 33:6840–6851, 2020.
+
+[15]J. Song, C. Meng, and S. Ermon.   Denoising diffusion implicit models.          arXiv preprint
+      arXiv:2010.02502, 2020.
+
+[16]L. Ankile, A. Simeonov, I. Shenfeld, and P. Agrawal. Juicer: Data-efficient imitation learning
+      for robotic assembly.  In 2024 IEEE/RSJ International Conference on Intelligent Robots and
+      Systems (IROS), pages 5096–5103. IEEE, 2024.
+[17]Y. Ze, G. Zhang, K. Zhang, C. Hu, M. Wang, and H. Xu. 3d diffusion policy: Generalizable
+      visuomotor policy learning via simple 3d representations.  arXiv preprint arXiv:2403.03954,
+      2024.
+
+[18]A. Sridhar, D. Shah, C. Glossop, and S. Levine.  Nomad: Goal masked diffusion policies for
+      navigation and exploration. In 2024 IEEE International Conference on Robotics and Automa-
+      tion (ICRA), pages 63–70. IEEE, 2024.
+
+[19]S. Dasari, O. Mees, S. Zhao, M. K. Srirama, and S. Levine. The ingredients for robotic diffu-
+      sion transformers. arXiv preprint arXiv:2410.10088, 2024.
+[20]J. Bjorck, F. Casta      ˜neda, N. Cherniadev, X. Da, R. Ding, L. Fan, Y. Fang, D. Fox, F. Hu,
+      S. Huang, et al. Gr00t n1: An open foundation model for generalist humanoid robots. arXiv
+      preprint arXiv:2503.14734, 2025.
+
+[21]A. Z. Ren, J. Lidard, L. L. Ankile, A. Simeonov, P. Agrawal, A. Majumdar, B. Burch-
+      fiel,  H. Dai,  and M. Simchowitz.    Diffusion policy policy optimization.   arXiv preprint
+      arXiv:2409.00588, 2024.
+
+[22]M.S.Mark,T.Gao,G.G.Sampaio,M.K.Srirama,A.Sharma,C.Finn,andA.Kumar. Policy
+      agnostic rl:  Offline rl and online rl fine-tuning of any class and backbone.  arXiv preprint
+      arXiv:2412.06685, 2024.
+
+[23]S. Park, Q. Li, and S. Levine. Flow q-learning.        arXiv preprint arXiv:2502.02538, 2025.
+
+[24]B. D. Argall, S. Chernova, M. Veloso, and B. Browning.  A survey of robot learning from
+      demonstration. Robotics and autonomous systems, 57(5):469–483, 2009.
+[25]S. Ross, G. Gordon, and D. Bagnell. A reduction of imitation learning and structured predic-
+      tion to no-regret online learning.  In Proceedings of the fourteenth international conference
+      on artificial intelligence and statistics, pages 627–635. JMLR Workshop and Conference Pro-
+      ceedings, 2011.
+
+[26]M.Bojarski. Endtoendlearningforself-drivingcars.       arXivpreprintarXiv:1604.07316,2016.
+
+[27]T. Zhang, Z. McCarthy, O. Jow, D. Lee, X. Chen, K. Goldberg, and P. Abbeel.  Deep imita-
+      tion learning for complex manipulation tasks from virtual reality teleoperation. In 2018 IEEE
+      international conference on robotics and automation (ICRA), pages 5628–5635. IEEE, 2018.
+[28]R. Rahmatizadeh, P. Abolghasemi, L. B      ¨ol¨oni, and S. Levine. Vision-based multi-task manip-
+      ulation for inexpensive robots using end-to-end learning from demonstration.  In 2018 IEEE
+      international conference on robotics and automation (ICRA), pages 3758–3765. IEEE, 2018.
+
+[29]A. Mandlekar, D. Xu, J. Wong, S. Nasiriany, C. Wang, R. Kulkarni, L. Fei-Fei, S. Savarese,
+      Y. Zhu, and R. Mart´ın-Mart´ın.  What matters in learning from offline human demonstrations
+      for robot manipulation. arXiv preprint arXiv:2108.03298, 2021.
+
+[30]A.Brohan,N.Brown,J.Carbajal,Y.Chebotar,J.Dabis,C.Finn,K.Gopalakrishnan,K.Haus-
+      man,A.Herzog,J.Hsu,etal. Rt-1: Roboticstransformerforreal-worldcontrolatscale. arXiv
+      preprint arXiv:2212.06817, 2022.
+
+
+                                                          13
+
+===== PDF PAGE 14 =====
+[31]S.Nair,E.Mitchell,K.Chen,S.Savarese,C.Finn,etal. Learninglanguage-conditionedrobot
+      behavior from offline data and crowd-sourced annotation. InConference on Robot Learning,
+      pages 1303–1315. PMLR, 2022.
+
+[32]Z. J. Cui, Y. Wang, N. M. M. Shafiullah, and L. Pinto.   From play to policy:  Conditional
+      behavior generation from uncurated robot data. arXiv preprint arXiv:2210.10047, 2022.
+
+[33]K. Black, M. Nakamoto, P. Atreya, H. Walke, C. Finn, A. Kumar, and S. Levine.   Zero-
+      shot robotic manipulation with pretrained image-editing diffusion models.   arXiv preprint
+      arXiv:2310.10639, 2023.
+
+[34]M.Janner,Y.Du,J.B.Tenenbaum,andS.Levine.Planningwithdiffusionforflexiblebehavior
+      synthesis. arXiv preprint arXiv:2205.09991, 2022.
+
+[35]A.Ajay,Y.Du,A.Gupta,J.Tenenbaum,T.Jaakkola,andP.Agrawal. Isconditionalgenerative
+      modeling all you need for decision-making? arXiv preprint arXiv:2211.15657, 2022.
+
+[36]Q.Zheng,M.Le,N.Shaul,Y.Lipman,A.Grover,andR.T.Chen. Guidedflowsforgenerative
+      modeling and decision making. arXiv preprint arXiv:2311.13443, 2023.
+
+[37]W. Li, X. Wang, B. Jin, and H. Zha.  Hierarchical diffusion for offline decision making.  In
+      International Conference on Machine Learning, pages 20035–20064. PMLR, 2023.
+
+[38]Z. Liang, Y. Mu, M. Ding, F. Ni, M. Tomizuka, and P. Luo. Adaptdiffuser: Diffusion models
+      as adaptive self-evolving planners. arXiv preprint arXiv:2302.01877, 2023.
+
+[39]H. T. Suh, G. Chou, H. Dai, L. Yang, A. Gupta, and R. Tedrake.  Fighting uncertainty with
+      gradients:  Offline reinforcement learning via diffusion score matching.   In Conference on
+      Robot Learning, pages 2878–2904. PMLR, 2023.
+
+[40]C.Chen,F.Deng,K.Kawaguchi,C.Gulcehre,andS.Ahn. Simplehierarchicalplanningwith
+      diffusion. arXiv preprint arXiv:2401.02644, 2024.
+
+[41]L. Wang, J. Zhao, Y. Du, E. H. Adelson, and R. Tedrake. Poco: Policy composition from and
+      for heterogeneous robot learning. arXiv preprint arXiv:2402.02511, 2024.
+
+[42]C. Lu, H. Chen, J. Chen, H. Su, C. Li, and J. Zhu.  Contrastive energy prediction for exact
+      energy-guided diffusion sampling in offline reinforcement learning.  InInternational Confer-
+      ence on Machine Learning, pages 22825–22855. PMLR, 2023.
+
+[43]B. Kang, X. Ma, C. Du, T. Pang, and S. Yan.   Efficient diffusion policies for offline rein-
+      forcement learning.  Advances in Neural Information Processing Systems, 36:67195–67212,
+      2023.
+
+[44]S. Zhang, W. Zhang, and Q. Gu.  Energy-weighted flow matching for offline reinforcement
+      learning. arXiv preprint arXiv:2503.04975, 2025.
+
+[45]S. Ding, K. Hu, Z. Zhang, K. Ren, W. Zhang, J. Yu, J. Wang, and Y. Shi.   Diffusion-
+      based reinforcement learning via q-weighted variational policy optimization.  arXiv preprint
+      arXiv:2405.16173, 2024.
+
+[46]Z. Wang, J. J. Hunt, and M. Zhou. Diffusion policies as an expressive policy class for offline
+      reinforcement learning. arXiv preprint arXiv:2208.06193, 2022.
+
+[47]L. He, L. Shen, L. Zhang, J. Tan, and X. Wang. Diffcps: Diffusion model based constrained
+      policy search for offline reinforcement learning. arXiv preprint arXiv:2310.05333, 2023.
+
+[48]Z. Ding and C. Jin. Consistency models as a rich and efficient policy class for reinforcement
+      learning. arXiv preprint arXiv:2309.16984, 2023.
+
+                                                         14
+
+===== PDF PAGE 15 =====
+[49]S. E. Ada, E. Oztop, and E. Ugur. Diffusion policies for out-of-distribution generalization in
+      offlinereinforcementlearning.IEEERoboticsandAutomationLetters,9(4):3116–3123,2024.
+
+[50]R. Zhang, Z. Luo, J. Sj      ¨olund, T. Sch¨on, and P. Mattsson. Entropy-regularized diffusion policy
+      withq-ensemblesforofflinereinforcementlearning.AdvancesinNeuralInformationProcess-
+      ing Systems, 37:98871–98897, 2024.
+[51]H. Chen, C. Lu, C. Ying, H. Su, and J. Zhu.  Offline reinforcement learning via high-fidelity
+      generative behavior modeling. arXiv preprint arXiv:2209.14548, 2022.
+
+[52]P.Hansen-Estruch,I.Kostrikov,M.Janner,J.G.Kuba,andS.Levine. Idql: Implicitq-learning
+      as an actor-critic method with diffusion policies. arXiv preprint arXiv:2304.10573, 2023.
+[53]L.He,L.Shen,J.Tan,andX.Wang. Aligniql: Policyalignmentinimplicitq-learningthrough
+      constrained optimization. arXiv preprint arXiv:2405.18187, 2024.
+
+[54]M.Nakamoto,O.Mees,A.Kumar,andS.Levine.Steeringyourgeneralists: Improvingrobotic
+      foundation models via value guidance. arXiv preprint arXiv:2410.13816, 2024.
+[55]S. Venkatraman, S. Khaitan, R. T. Akella, J. Dolan, J. Schneider, and G. Berseth. Reasoning
+      withlatentdiffusioninofflinereinforcementlearning.arXivpreprintarXiv:2309.06599,2023.
+
+[56]H. Chen, K. Zheng, H. Su, and J. Zhu.   Aligning diffusion behaviors with q-functions for
+      efficient continuous control. arXiv preprint arXiv:2407.09024, 2024.
+[57]T.Chen,Z.Wang,andM.Zhou. Diffusionpoliciescreatingatrustregionforofflinereinforce-
+      ment learning. arXiv preprint arXiv:2405.19690, 2024.
+
+[58]H. Chen, C. Lu, Z. Wang, H. Su, and J. Zhu.  Score regularized policy optimization through
+      diffusion behavior. arXiv preprint arXiv:2310.07297, 2023.
+[59]L. Mao, H. Xu, X. Zhan, W. Zhang, and A. Zhang. Diffusion-dice: In-sample diffusion guid-
+      ance for offline reinforcement learning. arXiv preprint arXiv:2407.20109, 2024.
+[60]J.Schulman,F.Wolski,P.Dhariwal,A.Radford,andO.Klimov. Proximalpolicyoptimization
+      algorithms. arXiv preprint arXiv:1707.06347, 2017.
+
+[61]M. Psenka, A. Escontrela, P. Abbeel, and Y. Ma.  Learning a diffusion model policy from
+      rewards via q-score matching. arXiv preprint arXiv:2312.11752, 2023.
+[62]L. Yang, Z. Huang, F. Lei, Y. Zhong, Y. Yang, C. Fang, S. Wen, B. Zhou, and Z. Lin.  Pol-
+      icy representation via diffusion probability model for reinforcement learning.  arXiv preprint
+      arXiv:2305.13122, 2023.
+
+[63]S. Li, R. Krohn, T. Chen, A. Ajay, P. Agrawal, and G. Chalvatzaki.  Learning multimodal
+      behaviors from scratch with diffusion policy gradient.  Advances in Neural Information Pro-
+      cessing Systems, 37:38456–38479, 2024.
+[64]L.Ankile,A.Simeonov,I.Shenfeld,M.Torne,andP.Agrawal. Fromimitationtorefinement–
+      residual rl for precise assembly. arXiv preprint arXiv:2407.16677, 2024.
+
+[65]X. Yuan, T. Mu, S. Tao, Y. Fang, M. Zhang, and H. Su.  Policy decorator: Model-agnostic
+      online refinement for large policy model. arXiv preprint arXiv:2412.13630, 2024.
+[66]L. Eyring, S. Karthik, K. Roth, A. Dosovitskiy, and Z. Akata. Reno: Enhancing one-step text-
+      to-image models through reward-based noise optimization.  Advances in Neural Information
+      Processing Systems, 37:125487–125519, 2024.
+
+[67]J. Mao, X. Wang, and K. Aizawa.   The lottery ticket hypothesis in denoising:  Towards
+      semantic-driven initialization.  In European Conference on Computer Vision, pages 93–109.
+      Springer, 2024.
+
+                                                         15
+
+===== PDF PAGE 16 =====
+[68]D.Samuel,R.Ben-Ari,S.Raviv,N.Darshan,andG.Chechik. Generatingimagesofrarecon-
+      cepts using pre-trained diffusion models. In Proceedings of the AAAI Conference on Artificial
+      Intelligence, volume 38, pages 4695–4703, 2024.
+
+[69]D. Ahn, J. Kang, S. Lee, J. Min, M. Kim, W. Jang, H. Cho, S. Paul, S. Kim, E. Cha, et al. A
+      noise is worth diffusion guidance. arXiv preprint arXiv:2412.03895, 2024.
+
+[70]A.Singh,H.Liu,G.Zhou,A.Yu,N.Rhinehart,andS.Levine. Parrot: Data-drivenbehavioral
+      priors for reinforcement learning. arXiv preprint arXiv:2011.10024, 2020.
+
+[71]L. Dinh, J. Sohl-Dickstein, and S. Bengio. Density estimation using real nvp.        arXiv preprint
+      arXiv:1605.08803, 2016.
+
+[72]M. Dalal, D. Pathak, and R. R. Salakhutdinov.  Accelerating robotic reinforcement learning
+      via parameterized action primitives. Advances in Neural Information Processing Systems, 34:
+      21847–21859, 2021.
+
+[73]Y. Lipman, R. T. Chen, H. Ben-Hamu, M. Nickel, and M. Le.  Flow matching for generative
+      modeling. arXiv preprint arXiv:2210.02747, 2022.
+
+[74]X. Liu, C. Gong, and Q. Liu.  Flow straight and fast: Learning to generate and transfer data
+      with rectified flow.arXiv preprint arXiv:2209.03003, 2022.
+
+[75]M.S.AlbergoandE.Vanden-Eijnden.Buildingnormalizingflowswithstochasticinterpolants.
+      arXiv preprint arXiv:2209.15571, 2022.
+
+[76]Y. Lipman, M. Havasi, P. Holderrieth, N. Shaul, M. Le, B. Karrer, R. T. Chen, D. Lopez-Paz,
+      H. Ben-Hamu, and I. Gat. Flow matching guide and code. arXiv preprint arXiv:2412.06264,
+      2024.
+[77]D. Silver, G. Lever, N. Heess, T. Degris, D. Wierstra, and M. Riedmiller. Deterministic policy
+      gradient algorithms. In International conference on machine learning, pages 387–395. Pmlr,
+      2014.
+
+[78]T. P. Lillicrap, J. J. Hunt, A. Pritzel, N. Heess, T. Erez, Y. Tassa, D. Silver, and D. Wierstra.
+      Continuouscontrolwithdeepreinforcementlearning. arXivpreprintarXiv:1509.02971,2015.
+
+[79]T.Haarnoja,A.Zhou,P.Abbeel,andS.Levine. Softactor-critic: Off-policymaximumentropy
+      deep reinforcement learning with a stochastic actor.  In International conference on machine
+      learning, pages 1861–1870. Pmlr, 2018.
+
+[80]A. Kumar, A. Zhou, G. Tucker, and S. Levine.  Conservative q-learning for offline reinforce-
+      ment learning. Advances in neural information processing systems, 33:1179–1191, 2020.
+
+[81]I. Kostrikov, A. Nair, and S. Levine. Offline reinforcement learning with implicit q-learning.
+      arXiv preprint arXiv:2110.06169, 2021.
+
+[82]Y. Jin, Z. Yang, and Z. Wang. Is pessimism provably efficient for offline rl?  In       International
+      Conference on Machine Learning, pages 5084–5096. PMLR, 2021.
+
+[83]T. Xie, C.-A. Cheng, N. Jiang, P. Mineiro, and A. Agarwal.  Bellman-consistent pessimism
+      for offline reinforcement learning.  Advances in neural information processing systems, 34:
+      6683–6694, 2021.
+
+[84]A. Mandlekar, D. Xu, J. Wong, S. Nasiriany, C. Wang, R. Kulkarni, L. Fei-Fei, S. Savarese,
+      Y. Zhu, and R. Mart´ın-Mart´ın.  What matters in learning from offline human demonstrations
+      for robot manipulation. In arXiv preprint arXiv:2108.03298, 2021.
+
+[85]G. Brockman, V. Cheung, L. Pettersson, J. Schneider, J. Schulman, J. Tang, and W. Zaremba.
+      Openai gym. arXiv preprint arXiv:1606.01540, 2016.
+
+                                                          16
+
+===== PDF PAGE 17 =====
+[86]S. Park, K. Frans, B. Eysenbach, and S. Levine.   Ogbench:  Benchmarking offline goal-
+      conditioned rl. arXiv preprint arXiv:2410.20092, 2024.
+
+[87]D. Tarasov, V. Kurenkov, A. Nikulin, and S. Kolesnikov.  Revisiting the minimalist approach
+      to offline reinforcement learning.  Advances in Neural Information Processing Systems, 36:
+      11592–11620, 2023.
+
+[88]A.Nair,A.Gupta,M.Dalal,andS.Levine. Awac: Acceleratingonlinereinforcementlearning
+      with offline datasets. arXiv preprint arXiv:2006.09359, 2020.
+
+[89]P. J. Ball, L. Smith, I. Kostrikov, and S. Levine. Efficient online reinforcement learning with
+      offline data.  In International Conference on Machine Learning, pages 1577–1594. PMLR,
+      2023.
+
+[90]M. Nakamoto, S. Zhai, A. Singh, M. Sobol Mark, Y. Ma, C. Finn, A. Kumar, and S. Levine.
+      Cal-ql: Calibrated offline rl pre-training for efficient online fine-tuning. Advances in Neural
+      Information Processing Systems, 36:62244–62269, 2023.
+
+[91]J.Luo,Z.Hu,C.Xu,Y.L.Tan,J.Berg,A.Sharma,S.Schaal,C.Finn,A.Gupta,andS.Levine.
+      Serl: Asoftwaresuiteforsample-efficientroboticreinforcementlearning. In2024IEEEInter-
+      national Conference on Robotics and Automation (ICRA), pages 16961–16969. IEEE, 2024.
+
+[92]J. Luo, C. Xu, J. Wu, and S. Levine. Precise and dexterous robotic manipulation via human-
+      in-the-loop reinforcement learning. arXiv preprint arXiv:2410.21845, 2024.
+[93]S.Haddadin,S.Parusel,L.Johannsmeier,S.Golz,S.Gabl,F.Walch,M.Sabaghian,C.J      ¨ahne,
+      L. Hausperger, and S. Haddadin.  The franka emika robot: A reference platform for robotics
+      research and education. IEEE Robotics & Automation Magazine, 29(2):46–64, 2022.
+
+[94]H.R.Walke,K.Black,T.Z.Zhao,Q.Vuong,C.Zheng,P.Hansen-Estruch,A.W.He,V.My-
+      ers,M.J.Kim,M.Du,etal. Bridgedatav2: Adatasetforrobotlearningatscale. InConference
+      on Robot Learning, pages 1723–1736. PMLR, 2023.
+
+[95]B. Liu, Y. Zhu, C. Gao, Y. Feng, Q. Liu, Y. Zhu, and P. Stone. Libero: Benchmarking knowl-
+      edge transfer for lifelong robot learning. arXiv preprint arXiv:2306.03310, 2023.
+
+[96]T. Z. Zhao, V. Kumar, S. Levine, and C. Finn.  Learning fine-grained bimanual manipulation
+      with low-cost hardware. arXiv preprint arXiv:2304.13705, 2023.
+
+[97]A. Khazatsky, K. Pertsch, S. Nair, A. Balakrishna, S. Dasari, S. Karamcheti, S. Nasiriany,
+      M. K. Srirama, L. Y. Chen, K. Ellis, P. D. Fagan, J. Hejna, M. Itkina, M. Lepert, Y. J. Ma,
+      P. T. Miller, J. Wu, S. Belkhale, S. Dass, H. Ha, A. Jain, A. Lee, Y. Lee, M. Memmel, S. Park,
+      I. Radosavovic, K. Wang, A. Zhan, K. Black, C. Chi, K. B. Hatch, S. Lin, J. Lu, J. Mercat,
+      A.Rehman,P.R.Sanketi,A.Sharma,C.Simpson,Q.Vuong,H.R.Walke,B.Wulfe,T.Xiao,
+      J. H. Yang, A. Yavary, T. Z. Zhao, C. Agia, R. Baijal, M. G. Castro, D. Chen, Q. Chen,
+      T. Chung, J. Drake, E. P. Foster, J. Gao, V. Guizilini, D. A. Herrera, M. Heo, K. Hsu, J. Hu,
+      M. Z. Irshad, D. Jackson, C. Le, Y. Li, K. Lin, R. Lin, Z. Ma, A. Maddukuri, S. Mirchandani,
+      D. Morton, T. Nguyen, A. O’Neill, R. Scalise, D. Seale, V. Son, S. Tian, E. Tran, A. E. Wang,
+      Y. Wu, A. Xie, J. Yang, P. Yin, Y. Zhang, O. Bastani, G. Berseth, J. Bohg, K. Goldberg,
+      A. Gupta, A. Gupta, D. Jayaraman, J. J. Lim, J. Malik, R. Mart´ın-Mart´ın, S. Ramamoorthy,
+      D. Sadigh, S. Song, J. Wu, M. C. Yip, Y. Zhu, T. Kollar, S. Levine, and C. Finn.  Droid: A
+      large-scale in-the-wild robot manipulation dataset. 2024.
+
+[98]A.Raffin,A.Hill,A.Gleave,A.Kanervisto,M.Ernestus,andN.Dormann. Stable-baselines3:
+      Reliable reinforcement learning implementations.  Journal of machine learning research, 22
+      (268):1–8, 2021.
+
+
+
+
+                                                         17
+
+===== PDF PAGE 18 =====
+Contributions
+
+Andrew Wagenmaker: Project lead.  Core algorithm development; primary paper writer; led the
+simulatedonline,offline-to-online,andablationexperiments;ledthereal-worldmulti-taskdiffusion
+policy experiments; supportedπ0 experiments.
+Mitsuhiko Nakamoto: Led theπ0 experiments.
+Yunchu Zhang:  Led the real-world single-task diffusion policy experiments and supported the
+simulated experiments.
+Seohong Park: Led the offline experiments and contributed to algorithm development.
+Waleed Yagoub: Supported the real-world single-task diffusion policy experiments.
+Anusha Nagabandi: Investigated the application of DSRL to dexterous manipulation.
+Abhishek Gupta: Advised on the project and contributed to paper writing.
+Sergey Levine: Advised on the project and contributed to paper writing.
+
+Limitations
+
+Our experiments show that DSRL provides an effective and highly efficient method for improving
+diffusion and flow policies using either online or offline experience.  However, our approach does
+have a number of limitations. First, the exploration capabilities of DSRL are inherently determined
+by the underlying diffusion policy, and while this seems to work well in practice, we do not have a
+guarantee that all diffusion policies are steerable, nor that all such policies provide adequate explo-
+ration. A highly concentrated action distribution (e.g., a policy trained on very narrow data) might
+not provide enough “options” for our method to select from, limiting its ability to improve, and
+our approach does not currently offer a clear way to quantify in advance how much improvement
+is possible with a given diffusion policy. Studying this question both empirically and theoretically
+could help us characterize the steerability of diffusion policies. Our method also has similar limi-
+tations to any RL approach: it requires reward signals, online rollouts (for the online RL variant),
+andresets(iflearningintherealworld). Whiletheefficiencyofourapproachalleviatessomeofthe
+challenges associated with RL in the real world, it still introduces additional requirements beyond
+thestandardimitationlearningmethodsthatcanbeusedtotrainthebasediffusionpolicy. Reducing
+these limitations, for example by automating rewards or further improving sample efficiency, is an
+important direction for future work. We hope that studying these open questions will lead to even
+more practical methods for robotic RL, and that DSRL will provide a practical and useful tool for
+autonomous improvement in robotic learning.
+
+A   Additional Ablations of Diffusion Steering
+
+
+
+
+
+
+
+
+
+Figure   14:     Sensitiv-    Figure  15:   Sensitivity     Figure  16:   DSRL-NA         Figure   17:     Sensitiv-
+ity of DSRL to number         of DSRL to number of          improves    on    DSRL-       ity of DSRL’s solution
+of πdp  train denoising       πdp inferencedenoising        SAC  in  online  setting      quality   to   quality   of
+steps.                        steps.                        onRobomimic  Can.             dataπdp trained on.
+
+
+In this section we expand on the results from Section5.6, providing several additional experiments
+thatseektounderstandwhen DSRL isaneffectiveapproach. Allexperimentsinthissectionarerun
+on theRobomimic  Can environment. Unless otherwise noted, each line corresponds to the average
+over5randomseeds,andweusethehyperparametersoutlinedinAppendixC.1for                     Can. Inallplots,
+dashed lines denote the performance of the base diffusion policy,πdp (averaged over 200 trials).
+
+                                                         18
+
+===== PDF PAGE 19 =====
+Doesthenumberofdenoisingstepsπdp usesaffecttheperformanceof DSRL?   Bothdiffusion
+and flow policies rely on an iterative denoising process, (1), to generate actions.  An important
+hyperparameter in the denoising process is the number of steps that it uses, with typically more
+steps leading to higher quality generation at the expense of longer inference times.  We can split
+the number of steps used in denoising into the value used in training (at what intervals to add the
+noise), and the number of steps taken at inference time.  We test how the number of steps affects
+the behavior of DSRL, scaling both the number of train and inference steps. In Figure14, we vary
+the number of steps we train on, while keeping the number of steps used at inference time fixed
+to 5, while in Figure15we train a single policy with 100 denoising steps, and vary the number of
+inference steps used. We see that neither the number of train steps or inference steps has virtually
+any impact on the performance of DSRL.
+
+AdditionaldetailsonFigure10     FortheexperimentofFigure10,forD                  SRL-NAweusethehyper-
+parameters given in AppendixC.1for                     Robomimic  Square. For DSRL-SAC we swept over hyper-
+parametersandincludedtheresultsforbest-performingones,whichwereidenticaltothoseusedfor
+DSRL-NAexceptforusingahiddensizeof128. InFigure16wealsoincluderesultson              Robomimic
+Can, comparing DSRL-NA to DSRL-SAC, where we see a similar trend as observed in Figure10,
+albeit somewhat less pronounced.
+
+Additional details on Figure11     For the experiment of Figure11, we use the hyperparameters
+giveninAppendixC.1for                     Robomimic  Can(withtheexceptionofπdp’slayersize,whichwevary).
+
+AdditionaldetailsonFigure12.         TocomplementFigure12,inFigure17,wealsoplotthenumber
+of steps to success the steered policy requires. We see that the final steered policy DSRL converges
+to for πdp trained on the Worse split is slightly less optimal in terms of time-to-success than the
+other cases. We conclude that the quality of πdp does play a role in how quickly DSRL converges
+and the quality of the solution it converges to, yet find that DSRL is surprisingly robust to variation
+in the performance ofπdp.
+Wenoteaswellthat,comparedtopoliciestrainedononlyasinglesplitofthedata,thepolicytrained
+onallsplitsseesamorediversesetofbehaviors,coveringalargernumberofpossiblesolutionpaths.
+Onemayhypothesizethatapolicycouldbemoreeasilysteeredgiventhelargernumberofpossible
+behaviors it has learned, but we do not find that to be the case here—training on all datasets does
+not lead to a performance improvement for DSRL as compared to training on a narrower dataset.
+
+B   Best Practices for DSRL
+
+We found the following design choices led to the best results for DSRL. Several of these are con-
+sistent with current best practices for sample-efficient RL (e.g. [89]), while some are particular to
+DSRL:
+
+        • High UTD: In general we used a UTD of at least 20.  We found that this led to faster
+          convergence and higher sample efficiency, without sacrificing performance. Higher UTD
+          seems to be particular valuable when running the DSRL-NA variant of DSRL.
+        • Layer-norm: Wefoundapplyinglayernormtoallbutthefinallayerforboththecriticand
+          actor networks also led to improved performance.
+        • Large policy and critic networks: For all our experiments we instantiate our latent-noise
+          actor and critics, πW and QW, as MLPs.  We found that using larger MLPs led to better
+          performance—in many experiments we used networks with layer size up to 2048.
+        • Action magnitude: When transforming the MDP fromM toMW, one design choice is
+          how large a magnitude the actor can play inW. Ifπdp is trained by adding noise sampled
+          from a standard Gaussian to the demonstration actions, as is typical, then only w rea-
+          sonably likely under a standard Gaussian would be “in-distribution” forπdp(s,w)— πdp
+          would have been unlikely to have denoised an example corresponding to w outside this
+
+                                                         19
+
+===== PDF PAGE 20 =====
+                                         range during training, and therefore its behavior on such examples may be unreliable. To
+                                         incorporate this, we simply constrain the actions to a rectangle of some width bW, i.e. in
+                                         practicewesetW ← [−bW,bW]d. WefoundthatchoosingbW intherange[1,3]generally
+                                         workedwellforonlineRLand[0.5,1.5]forofflineRL.SeebelowforthevalueofbW used
+                                         in each experiment.
+
+                              C   Additional Experimental Details
+
+                              C.1   Details of Online Experiments (Section5.1)
+
+                              For all baselines, we use the implementations and hyperparameters given by Ren et al. [21] (please
+                              see Section E.3 of [21] for a detailed overview of baseline methods). As noted in the main text, for
+                              Robomimic  Lift and Can and all Gym tasks, we utilize the diffusion policy checkpoints provided
+                              by Ren et al. [21] for     πdp (in particular, we use the identical checkpoints as they utilize for their
+                              online finetuning experiments).  For Robomimic  Square and Transport we train new diffusion
+                              policies with a larger number of denoising steps than those provided by Ren et al. [21] (100 vs
+                              20) which we found to increase the performance ofπdp somewhat. To train these policies, we use
+                              the diffusion policy training code provided by Ren et al. [21], and keep all hyperparameters fixed
+                              other than the number of denoising steps. For all methods we utilize DDIM sampling, and note the
+                              numberofdenoisingstepsusedatinferencetimeinthetablesbelow. AssuggestedinRenetal.[21],
+                              during training, we experiment with injecting additional noise into the DDIM denoising process to
+                              helpinduceadditionalexploration. Foreachbaselinemethod,werunvariantswithandwithoutthis
+                              additional noise injection, and include results for the best-performing one.  We utilize the default
+                              rewards for each task (in particular, for allRobomimic tasks the reward is a 0-1 success reward).
+                              We utilize DSRL-NA for all environments but Robomimic  Transport where we use DSRL-SAC.
+                              For DSRL, in all experiments we run 4 environments in parallel.  We update the actor and critic
+                              after every (parallel) environment step, taking the number of gradient steps at each update as stated
+                              below (we take the same number of steps on both the actor and critic).  For updating the latent-
+                              noise critic QW in DSRL-NA, we denote the number of gradient steps per update as “QW update
+                              steps” in the following. For DSRL-SAC we use the implementation of SAC given by [98], and for
+                              DSRL-NA we use an entropy penalty identical to that used for SAC, otherwise running DSRL-NA
+                              as stated in Algorithm1. For each environment, we first roll out                πdp withw ∼ N(0,I) for some
+                              number of steps (denoted as “Initial rollouts” in the following) and place the data collected in the
+                              replay buffer, before starting the actor and critic online training updates. The policies given by Ren
+                              et al. [21] all utilize action chunking (“Action chunk size” in the following).  To handle RL with
+                              actionchunking,wetreattheentirechunkasasingleactionandignoretheobservationsfromwithin
+                              the chunk, treating the entire chunk as a single step in the environment (however, the number of
+                              timesteps stated in all results gives the total number of timesteps in the original environment).
+                              In all plots, error bars denote 1 standard error.  All experiments in this section were run on an
+                              NVIDIA A5000 GPU.
+
+                                                    Table 3: Common DSRL hyperparameters for online experiments.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Hyperparameter                          Value                                            20
+Learningrate                             0.0003
+Batchsize                                 256
+Activation                                    Tanh
+Targetentropy                            0
+Targetupdaterate(τ)                  0.005
+Numberofactorandcriticlayers   3
+Numberofcritics                        2
+Numberofenvironments              4
+
+===== PDF PAGE 21 =====
+                                                             Table 4: Hyperparameters for DSRL Robomimicexperiments.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                            Table 5: Hyperparameters for DSRL OpenAI  Gymexperiments.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                  C.2   Details of Offline Experiments (Section5.2)
+
+                                  In the offline setting, we utilize the flow policy implementation given by Park et al. [23], and train
+                                  each flow policy for 1M steps. For each environment we run on the default task given inOGBench
+                                  [86], and specify the dataset used in the task name given in Table1. As noted in the main text, all
+                                  baselinevaluesaretakendirectlyfrom[23]. While D      SRL wasrunwiththesamenumberofgradient
+                                  steps and same network sizes as all baseline methods, we note that we utilize 10 critics for DSRL
+                                  (with mean aggregation), while all baselines were run with only 2 critics each, and thus the total
+                                  number of parameters DSRL utilizes is larger than that used by the baselines.
+                                  For hyperparameters, we mostly follow the original choices by Park et al. [23], and present the full
+                                  list of hyperparameters used in our offline experiments in Table6. Also, following Park et al. [23],
+                                  we individually tune the degree of conservatism (i.e., the action magnitude bW) for each task, and
+                                  report the per-task hyperparameters in Table7. In Table1, “           ±” denotes 1 standard deviation. All
+                                  experiments in this section were run on an NVIDIA A5000 GPU.
+
+
+                                                          Table 6: Common DSRL hyperparameters for offline experiments.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Hyperparameter                    Lift     Can       Square    TransportHyperparameter                    Hopper-v2    Walker2D-v2    HalfCheetah-v2Hyperparameter                          Value21
+Actionchunksize                  4          4          4            8Actionchunksize                  4                 4                     4Learningrate                             0.0003
+Hiddensize                           2048     2048     2048       128Hiddensize                           2048            2048                1024Batchsize                                 256
+Gradientstepsperupdate         30        20        20          20Gradientstepsperupdate         20               20                   20Activation                                    GELU
+QW updatesteps                    10        10        10            -QW updatesteps                    10               10                   10Targetupdaterate(τ)                  0.005
+Discountfactor                      0.99      0.99      0.999      0.99Hiddensize                               512Discountfactor                      0.99             0.99                0.99
+Actionmagnitude(bW)           1.5       1.5       1.5         1Actionmagnitude(bW)           1.5               2.5                  1.5Numberofactorandcriticlayers   4
+Initialsteps                           24000   24000   32000      320000Initialsteps                           32000           32000              32000Numberofcritics                        10
+πdp traindenoisingsteps          20        20        100         100πdp traindenoisingsteps          20               20                   20Flowsteps                                 10
+πdp inferencedenoisingsteps   8          8          8            100πdp inferencedenoisingsteps   5                 5                     5ClippeddoubleQ-learning             False
+
+===== PDF PAGE 22 =====
+                                                       Table 7: Per-task DSRL hyperparameters for offline experiments.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                C.3   Details of Offline-to-Online Experiments (Section5.3)
+
+                                For DSRL, we utilize identical hyperparameters as are used for Robomimic  Can and Square in
+                                Section5.1. For R                     LPD and CAL-QL, we plot the numbers given in [21].
+
+                                C.4   Details of Real-World Experiments (Section5.4)
+
+                                C.4.1   Single-Task Diffusion Policy
+
+                                In the Franka single-task experiments, for πdp we trained a diffusion policy using the CNN archi-
+                                tecture proposed by [7] on a self-collected dataset. Please see Table8for the hyperparameters used
+                                forπdp. For DSRL, we begin by runningπdp for 10 episodes samplingw∼N(0,I), and initialize
+                                thereplaybufferwiththedatacollectedfromtheserollouts. For RLPD and RLPD withintervention,
+                                every batch is sampled with half taken from the 10 human demonstrations used to train πdp, and
+                                half taken from additional data collected online, as is outlined in [89].  For R      LPD and RLPD with
+                                intervention, we use the hyperparameters used by Luo et al. [92], which were found to work well
+                                on a similar real-world robot policy learning task. For DSRL, we use the hyperparameters given in
+                                Table3(with the exception of “Number of environments”, which is 1 in the real-world setting) and
+                                Table8.  For both D           SRL and RLPD we update the actor and critic at every environment step, for
+                                DSRL taking the number of gradient steps given in Table8per update.
+                                In the cube pick-and-place task, we define an episode as successful if the cube is dropped into the
+                                bowl. We utilize a 0-1 success reward for each task. See Figure19for additional visualizations of
+                                our setups.
+
+
+
+
+
+
+
+
+
+                                                                        Figure 18: Single-task Franka setup.
+
+
+
+                                C.4.2   Multi-Task Diffusion Policy
+
+                                In the WidowX experiments, for πdp we trained a diffusion policy using the DiT architecture pro-
+                                posedby[19]ontheBridgev2dataset. PleaseseeTable9forthehyperparametersusedfor            πdp. We
+                                trainedπdp with image goal conditioning, and in deployment would condition it on a goal image of
+                                the desired final position.
+
+Task                                                                      ActionMagnitude(bW)    DiscountFactor
+antmaze-large-navigate-singletask              1.25                              0.9922
+antmaze-giant-navigate-singletask              1.25                              0.995
+humanoidmaze-medium-navigate-singletask   0.5                                0.995
+humanoidmaze-large-navigate-singletask     0.75                              0.995
+antsoccer-arena-navigate-singletask          0.75                              0.995
+cube-single-play-singletask                        0.5                                0.99
+cube-double-play-singletask                        1.5                                0.99
+scene-play-singletask                                  0.75                              0.99
+puzzle-3x3-play-singletask                          0.5                                0.99
+puzzle-4x4-play-singletask                          0.5                                0.99
+
+===== PDF PAGE 23 =====
+                                                          Table 8: Hyperparameters forπdp in Franka experiments.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                      Table 9: Hyperparameters for DiTπdp in WidowX experiments.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                               For both DSRL and RLPD, we begin by running πdp for 20 episodes samplingw ∼ N(0,I), and
+                               initialize the replay buffer with the data collected from these rollouts.  For RLPD, every batch is
+                               sampled with half taken from the 20 initial rollouts of πdp, and half taken from additional data
+                               collected online, as is outlined in [89]. For R      LPD, we use the hyperparameters used by Luo et al.
+                               [92], which were found to work well on a similar real-world robot policy learning task. For D      SRL,
+                               we use the hyperparameters given in Table3(with the exception of “Number of environments”,
+                               which is 1 in the real-world setting) and Table10. As input features for both D             SRL and RLPD, we
+                               provide the proprioceptive state, and also the image features learned by πdp’s pretrained ResNet
+                               encoder. For both DSRL and RLPD we update the actor and critic every other environment step, for
+                               DSRL taking the number of gradient steps given in Table10per update.
+                               Forthepick-and-placetask,wedefineanepisodeassuccessfulifthemushroomisatleasthalfonthe
+                               cloth,andtheWidowXhasreleasedthemushroom. Forthedrawerclosingtaskwedefineanepisode
+                               assuccessfulifthedrawerissuccessfullyshut. Fortheblockstackingtask,wedefineanepisodeas
+                               successful if the yellow block is on the blue blocks and the WidowX has released the yellow block.
+                               We utilize a 0-1 success reward for each task.  See Figure19for additional visualizations of our
+                               setups.
+
+Hyperparameter              ValueFor DSRL training, we utilize an NVIDIA GeForce RTX 4090 GPU.
+Hyperparameter              Value
+Batchsize                       2048
+Batchsize                       256                                                         23
+Learningrate                   0.0003
+Learningrate                   0.0003
+Trainingsteps                  100000
+Trainingsteps                  3500
+LRscheduler                     cosine
+Warmupsteps                  0
+Warmupsteps                  2000
+Actionchunksize             1
+Actionchunksize             1
+Traindenoisingsteps         100
+Traindenoisingsteps         100
+Inferencedenoisingsteps   8
+Inferencedenoisingsteps   8
+Imageencoder                   ResNet-18
+Imageencoder                   ResNet-34
+Hiddensize                     1024
+Hiddensize                     256
+NumberofHeads             1
+NumberofHeads             1
+NumberofLayers             3
+NumberofLayers             3
+Feedforwarddimension      512
+Feedforwarddimension      512
+
+===== PDF PAGE 24 =====
+                                                       Table 10: Hyperparameters for DSRL WidowX experiments.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                   (a) Pick-and-place task.                   (b) Drawer closing task.                  (c) Block stacking task.
+                                               Figure 19: Setups for multi-task WidowX diffusion policy experiments.
+
+
+                              C.5   Details ofπ0 Experiments (Section5.5)
+
+                              Tasks.       In   the  π0   experiments,   we   study   two   simulation   tasks:     Libero   [95]   and
+                              AlohaTransferCube [96],  as shown in Figure20.   The                    Libero benchmark consists of 130
+                              taskswhicharedividedintoseparatesuites— Libero-{Spatial,  Object,  Goal,  10,  90}. We
+                              study the task “pick up the cream cheese and put it in the tray” from theLibero-90 suite as our
+                              target task for online fine-tuning.  The AlohaTransferCube task requires the bimanual robots to
+                              pick up the cube with one hand and transfer it to the other. Both tasks use a sparse reward scheme:
+                              the agent receives –1 at every time step until it succeeds, at which point it receives 0.
+                              Base  policy.     We  use  the  public  weights  from  π0  for  both  tasks.     Specifically,  we  use
+                              the checkpoint at s3://openpi-assets/checkpoints/pi0                           libero for the Libero task, and
+                              s3://openpi-assets/checkpoints/pi0                      aloha    sim for the AlohaTransferCube task.  Both
+                              checkpoints were obtained by fine-tuning theπ0 flow-matching base policy, which was pre-trained
+                              on over 10k hours of robot data.   The Libero checkpoint was fine-tuned for 30k steps on the
+                              Libero-{Spatial,  Object,  Goal,  10} suites, containing a total of 1,693 demonstrations on
+                              40tasks. NotethatourtargettaskisfromtheLibero-90suite,whichisnotincludedinthedataset.
+                              Thisallowsustostudyhowtorapidlyadaptthebasepolicytomasteranew,unseentask. TheAloha
+                              checkpoint was fine-tuned for 20k steps using 50 demonstrations on the same task.
+                              Training details. We use the DSRL-SAC variant of our method for these experiments. Since both
+                              tasksreceivevisualobservations,wetraintheactorandcriticwithvisionencoderscomposedoffour
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                (a)Libero             (b)AlohaTransferCube
+                                                                   Figure 20: Simulation tasks forπ0.
+
+
+                                                                                         24
+
+Hyperparameter              Pick-and-Place    Drawer Closing    Block Stacking
+Hiddensize                     1024                     2048                     1024
+Gradientstepsperupdate   30                        20                        20
+Discountfactor                0.97                      0.97                      0.97
+Actionmagnitude(bW)      2                          2                          1.5
+
+===== PDF PAGE 25 =====
+convolutional layers. The π0 policy is trained in a noise and action space with a chunk size of 50,
+whereeachnoiseandactionis32-dimensional,resultinginatotaldimensionalityof1,600. Naively
+training the actorπW(s) and criticQW(s,w) is challenging due to this high dimensionality.
+Here, we propose a simple yet effective approach to train DSRL-SAC on large action chunks.  To
+avoid training the actor and critic on the whole noise spaceW = (Rd)C =w = (w1,...,wC)|
+wi∈Rd	, whereC is the action chunk size andd is the per-step noise dimension, we instead train
+a single-step actor πWsingle(s) and critic QWsingle(s,wsingle) whereWsingle = Rd.  At inference time,
+we simply samplewsingle ∼ πWsingle and repeat it across the action chunk axisw ={(w1,...,wC)|
+wi =wsingle},anduseittoquerytheπ0 policy. WefindthatthismakesSACtrainingmoreefficient
+and stable, while the repeated-noise formulation remains expressive enough to steerπ0 to produce
+effective actions. This shows that the noise space of pre-trainedπ0 policy is a well-structured latent
+space, highlighting another advantage of running RL in this latent-noise action space. We provide
+the hyperparameters in Table11.
+
+Real-world experiments.    For the real-world π0 experiments, we utilize the pubic π0-DROID
+checkpoint at s3://openpi-assets/checkpoints/pi0                      droid.  We adopt the same method to
+handle large action chunks as is described above, though note that thisπ0-DROID variant we used
+only has an action chunk of size 10. Please see Figure20for visualizations of our setup. We input
+the proprioceptive state, the final token’s last hidden feature fromπ0’s VLM backbone (a 2,048-
+dimensional vector), and visual features into the noise policy. The visual features are extracted by
+training a shallow convolutional encoder on the concatenated images from the left, right, and wrist
+cameras, following the same procedure described above. For text commands toπ0, we use “turn on
+the toaster” and “put the spoon on the plate”.
+Werunπ0 inferenceonaremotepolicyserver,butrunDSRLtraininglocallyonaNVIDIAGeForce
+RTX3070GPUwith8GBofVRAM.Wenotethatthisisasignificantlysmalleramountofcompute
+than is typically required forπ0 finetuning—as stated in the  π0 repository, LoRA ofπ0 requires at
+least 22.5GB of VRAM, and full finetuning requires 70GB.
+
+
+
+
+
+
+
+
+
+
+
+
+                            (a) Toaster task.                          (b) Spoon task.
+                                    Figure 21: π0 real-world task setups.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                         25
+
+===== PDF PAGE 26 =====
+                                                                        Table 11: Hyperparameters for DSRLπ0 experiments.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Hyperparameter                   Libero              AlohaTransferCube    Real-world
+Batchsize                            256                  256                            256
+Hiddensize                          128                  128                            1024
+Numberoflayers                   3                      3                               3
+Actorlearningrate                 0.0001              0.0001                       0.000126
+Criticlearningrate                 0.0003              0.0003                       0.0003
+Discountfactor                     0.999                0.999                         0.99
+Targetentropy                 −d/2            −d/2                            0
+Targetupdaterate(τ)             0.005                0.005                         0.005
+Imageobservationsize            64×64             64×64                      128×128
+CNNfeatures                        (32,32,32,32)   (32,32,32,32)             (32,32,32,32)
+Gradientstepsperupdate        20                    20                             30
+Actionmagnitude(bW)           1.0                   2.0                            2.5
+Actionchunksize                  50                    50                             10
+Numberofactionstoexecute   20                    50                             10
+Numberofcritics                   10                    10                             2
+Flowsteps                            10                    10                             10
+ClippeddoubleQ-learning        False                  False                            False
