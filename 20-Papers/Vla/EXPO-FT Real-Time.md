@@ -8,7 +8,6 @@
 - **来源**：本地 17 页 PDF；已核对正文 III–V、公式（1）–（11）、附录 A–F、表 I–IV，并查看关键公式和结果表的页面图像。
 - **本地 PDF**：C:\Users\Administrator\Zotero\storage\V7RUUSWX\Dong 等 - 2026 - Reinforcement Learning for Real-Time Vision-Language-Action Policies.pdf
 - **关联笔记**：[[EXPO-FT]]。
-- **定位纠正**：此前笔记标题及路径混入了 *Learning to Act While Waiting*（ARLI）。那是另一篇以 DSRL/noise steering 为主的方法，不能用其公式、实验或附录来解释本文。
 - **表述约定**：“原式”对应论文；“展开式 / 解读”是为理解而补充的表达。论文内部表述不一致之处单独标注。
 
 ## 1. 论文的核心点
