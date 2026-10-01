@@ -1,0 +1,1670 @@
+===== PDF PAGE 1 =====
+SeeQ:TrainingGeneralistValueFunctionsfor
+Long-HorizonRoboticManipulation
+
+
+SakshamSingh1,ZheyuanHu1,MaxSobolMark1,JeffreyYu1,ZackoryErickson1andAviralKumar1
+1CarnegieMellonUniversity
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Figure1:SeeQoverview.WetrainageneralistQ-valuefunctionondiverserobotdatausingapretrainedvision-language
+model(VLM)backbone.Thevaluefunctionisthenfinetunedonadownstreamtaskandusedtosteerabasepolicyattest
+time.Toaddressthechallengesoflong-horizonvaluelearning,weusetemporal-difference(TD)learningtofittheQ-valueof
+thecurrentlyactivesubtaskratherthanthatoftheentiretask.Toeliminatetheneedforhumanstospecifythissubtaskat
+deployment,wemodifytheQ-functionarchitecturetofirstpredicttheactivesubtaskinnaturallanguageandthenpredictits
+value,encouraginginternalrepresentationsbetteralignedwithsubtask-levelvalueestimation.
+
+Abstract:Despiterapidprogress,generalistrobotpoliciesremainbrittleoncomplex,long-horizontasksthat
+comprisemultiplestagesorrequirerepeatedattemptsanddeliberationonthesameunderlyingstagebefore
+success.Q-valuefunctionscanimprovethesepoliciesbyrankingcandidateactionsorguidingpolicyimprovement,
+butlearningfromsparsetask-levelrewardsentailslongcredit-assignmenthorizons,difficultBellmanbackups,
+andbroaddata-coveragerequirements.WeintroduceSeeQ(Subtask-elicitedQ-functions),whichinsteadlearns
+Q-valuesforthecurrentlyactivesubtask.Thisshortensthevalue-predictionhorizonandenableseffectivelearning
+withtemporal-difference(TD)objectives.Duringtraining,subtask-levelannotationspresentinofflinerobotdata
+providethedecompositionandenablelearningfrombroad,potentiallysuboptimalrobotdatasets.Toeliminate
+theneedforhumanannotationsormodularsubtaskpredictionsystemsattesttime,ourQ-functionarchitectureis
+trainedtoautoregressivelypredicttheactivesubtaskinnaturallanguagebeforeestimatingitsvalue.Weinstantiate
+SeeQusingabasevision-languagebackbone,pretrainitondiverseopen-sourcerobotmanipulationdata,and
+finetuneitondownstreamtasks.Acrossfourreal-worldmanipulationtasksontwobimanualrobotplatforms,the
+SeeQvaluefunctionsubstantiallyimprovesbest-of-𝑁policysteering.
+
+1.Introduction
+Generalistrobotpoliciesprovideapromisingfoundationforrobotcontrol:theyacquireusefulperceptual
+andmotorpriors,followlanguageinstructions,andtransferacrossobjects,scenes,andembodiments[14].
+Yetrobustautonomousdeploymentremainschallenging,particularlyfortasksthatunfoldoverlong
+horizonsordemandhighprecision.Somelong-horizontasksmayinvolvemultiplestages,whileothers
+
+
+
+Correspondingauthor:saksham3@andrew.cmu.edu.Projectwebsitewithvideos:https://saksham002.github.io/seeq/.
+PretrainedSeeQcheckpoint:https://huggingface.co/CMU-AIRe/SeeQ-3B/.
+
+===== PDF PAGE 2 =====
+                       SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+mightsimplybeshorterprecision-heavytasksthatrequiredeliberatingamongsimilaractionsandretrying
+afterimperfectattempts.Imitation-trainedpoliciesstruggleinbothsettings:errorscompoundovertime,
+recoverybehaviorsareunderrepresentedinexpertdatasets,andbehaviorsofvaryingqualityaremodeled
+indiscriminately.Valuefunctionsofferanaturalremedybydistinguishingactionsthatmakeprogress
+fromthosethatleadtofailure,therebysteeringabasepolicytowardmoresuccessfulbehavior[26].
+Recentworkhasshownthatlearnedvaluefunctionscansubstantiallyimproveimitationlearningpolicies
+intherealworld[13,24,32].Ideally,ratherthanlearningaseparatevaluefunctionfromscratchfor
+eachtask,wewouldtrainasinglegeneralistQ-functionthatcanimprovepoliciesacrossmanytasks
+whilebenefitingfromlarge-scalepretraininganddiverserobotdata.However,effectivevalue-learning
+methodssuchastemporal-difference(TD)learningbecomeunreliableoverlonghorizons[28],precisely
+theregimeinwhichcomplextaskspresentthegreatestchallenges.Someapproachesavoidthisissueby
+discardingTDlearninganddirectlyregressingtoMonteCarloreturns.WithoutTDlearning,however,
+thevaluefunctioncannotimprovethepolicyfarbeyondthedatacollectionpolicy,whichlimitstheextent
+towhichvaluelearningcanbehelpful. Thisraisesthecentralquestionofourwork:canwebuilda
+generalistvaluelearningapproachthatutilizesTDlearningtolearnfromdiversedata,sidestepstraining
+overlong-horizons,butcanstillproducevaluefunctionsthatareusefulforlong-horizontasks?
+Ourapproachexploitsacommonstructureinmanipulationtasks:althoughataskspecifiesadistant
+outcome,therobot’sbehavioratanymomentistypicallydirectedtowardanimmediateobjective.Multi-
+stagetasksprogressthroughintermediatemilestones,suchasgraspinganobjectbeforeplacingit,while
+precision-ordeliberation-heavytasksmayrequirerepeatedattemptstoaccomplishagivenstage,buteach
+attemptmayfollowaparticularshort-horizonobjective.Inbothcases,evaluatingprogresstowardthe
+activesubtaskrequiresashorterpredictionhorizonthanevaluatingsuccessonthefulltask.Buildingon
+thisstructure,wetrainageneralistQ-functiononavision-languagemodel(VLM)backboneandredefine
+itspredictiontarget.Ratherthanmodelingsparsesuccessoverthefulltask,theQ-functionestimates
+theexpectedreturnforthecurrentlyactivesubtask.ThisyieldsSeeQ(Subtask-elicitedQ-functions),
+whichrecastslong-horizonvaluelearningasshort-horizon,subtask-levelvaluelearning.Toeliminatethe
+needforsubtaskannotationsattesttime,wemodifytheQ-functiontofirstpredicttheactivesubtaskin
+naturallanguageandthenestimateitsvalue.Inaddition,thisobjectiveimprovesrobustnessnearsubtask
+transitionsandalignsvalueestimationwiththepretrainedVLM’stext-generationcapabilities.
+WeinstantiateSeeQusingapretrained3BPaliGemmavision-languagebackbone[    5]andtrainiton
+diverserobotmanipulationdatasetswithsubtaskannotations,includingRoboCOIN[33].Weevaluate
+whethertheresultingQ-functioncaninfersubtasksforheld-outinstructions,adapttonewembodiments
+withlimitedfinetuning,andimprovefixed,generalistimitation-learnedpolicies. Empirically,SeeQ
+decomposesout-of-distributiontasksintomeaningfulsubtaskspansandpredictsusefulvaluesforthem,
+withthesubtask-predictionlossprovingcriticaltoperformance.Whenusedforbest-of-𝑁actionselection,
+SeeQimprovesgeneralistrobotpolicies[ 14]onfourreal-worldbimanualmanipulationtasksacross
+tworobotplatforms,includingprecision-heavytaskswithdeformableobjectsrequiringrecoveryand
+planning-heavytaskscomprisingmanystages.Theseresultssuggestthatsubtask-levelvaluesprovidea
+moreeffectivelearningtargetthansparse,long-horizonsuccesswhentraininggeneralistQ-functions.
+
+2.Preliminaries,Definitions,andNotation
+Weformulateourprobleminalanguage-conditionedroboticmanipulationsettingwithaccesstoabase
+generalistpolicy,𝜋base,thatwewishtoimprove.Inourexperiments,weoftenfinetuneanoff-the-shelf
+policyonin-domainteleoperationdata. Givenanaturallanguagetaskinstruction 𝑙andastate s𝑡,
+
+
+
+                                                                                                                2
+
+===== PDF PAGE 3 =====
+                         SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+specifiedbyvisualobservations(e.g.,over-the-shoulderandwristcameras)andproprioceptiverobot
+state,thepolicyproducesanactionchunk[37],i.e., a𝑡:𝑡+𝐻−1        ∼𝜋  base(·|s  𝑡,𝑙).Theenvironmentthen
+executesthischunk,orashortprefixofit,beforereplanningfromanewstate.
+Toimprovethispolicy,typicallywelearnaQ-functionthatestimatestheexpectedreward-to-goofan
+actionchunk a𝑡:𝑡+𝐻−1      fromstate s𝑡,conditionedonthetaskinstruction 𝑙.Theinstructionspecifiesa
+sparserewardfunction𝑟𝑙,where𝑟𝑙(s 𝑡) = 1iftask𝑙iscompleteatstate s𝑡and 0otherwise.Formally,the[︁∑︀∞]︁
+Q-functionforinstruction𝑙is𝑄𝜇𝑙 (s 𝑡,a 𝑡:𝑡+𝐻−1         ) =E   𝜇   𝑗=0 𝛾𝑗𝑟𝑙(s 𝑡+𝑗   )|s  𝑡,a 𝑡:𝑡+𝐻−1,where𝜇denotesthe
+policyusedaftertheinitialactionchunkand𝛾∈[0,1)isadiscountfactor.
+Q-functiontrainingapproaches.WeaimtotrainageneralistQ-function                  𝑄𝜃(s 𝑡,a 𝑡:𝑡+𝐻−1         ,𝑙) froman
+offlinedataset  𝒟preofrobottrajectories. Q-functionscanbetrainedinseveralways. Thesimplest
+analogueofsupervisedtrainingisMonteCarlo(MC)regression. Givenatrajectory 𝜏∼ 𝒟 pre,with
+𝜏:= (s   0,a 0,r 0,s 1,a 1,...),wecancomputeareturn-to-gotargetfromtherewardsobservedlaterinthe
+trajectoryandregresstheQ-functiontothistarget.WecallthisapproachMC.MCregressionavoids
+errorcompoundingfromtrainingonself-generatedtargets;however,thereturn-to-gotargethashigh
+variancewhichaffectsthequalityoftheQ-function. Moreover,thelearnedMCQ-functionmodels
+thereturn-to-gounderthebehaviorpolicydistributioninducedbythetrainingdataset,whichmaybe
+undesirableespeciallyifthedataiscollectedfromasuboptimalpolicy.
+AnappealingwaytoaddressvarianceistoleveragetheBellmanequationandtraintheQ-functionvia
+temporal-difference(TD)learning.UsingQ-chunking[20],TDlearningcombinesdiscountedrewards
+overtheactionchunkwithabootstrappedvalueestimatefromastaletargetnetwork𝑄                  ¯𝜃:
+
+      𝐻−1∑︁                      (︀s𝑡+𝐻   ,a′𝑡+𝐻:𝑡+2𝐻−1              ,𝑙)︀,  ℒ TD(𝜃) =E       𝜏∼𝒟 pre,𝑡[︂(︁         )︁2]︂
+𝑦𝑙𝑡 =      𝛾𝑗𝑟𝑙(s 𝑡+𝑗   )+𝛾   𝐻𝑄¯𝜃                                                      𝑄𝜃(s 𝑡,a 𝑡:𝑡+𝐻−1         ,𝑙)−𝑦       𝑙𝑡,
+      𝑗=0
+                                                                                                                     (1)
+
+where a′𝑡+𝐻:𝑡+2𝐻−1            ∼𝜇(·|s         𝑡+𝐻   )isanactionchunkusedinthebackup.Thechoiceof𝜇determinesthe
+kindofTDupdate.If𝜇isthebehaviorpolicythatgeneratedthedataset,thenwecansimplyusethenext
+actionchunk a𝑡+𝐻:𝑡+2𝐻−1         thatappearsin𝒟pre.ThisapproachiscalledSARSA.Bootstrappingreduces
+thevarianceofthetargetrelativetoMC,butthebootstrappingerrorsnowcompoundwitheverybackup,
+soSARSAdoessufferfromerrorscompoundingoverthehorizon.Additionally,sincethebackupusesthe
+dataset’sownactions,theresultingQ-functionisfittotheactiondistributionofthebehaviorpolicy.
+Alternatively,wecouldselecttheactionchunkthatmaximizesthetargetQ-functionatthenextstate.
+Computingthismaximumexactlyisintractablebecauseactionchunksarehigh-dimensionalandlearning
+aseparatepolicy-improvementoperatorisbothcostlyandunstableinofflineRL[24].Instead,weexploit
+thefactthatgeneralistpoliciesprovideastrongpriorovertherelevantactionspace:wesample𝑁chunks
+fromthebasepolicyandselecttheonewiththehighesttargetvalue:
+
+   a(𝑖)𝑡+𝐻:𝑡+2𝐻−1            ∼𝜋  base(·|s    𝑡+𝐻   ,𝑙),   𝑖= 1,...,𝑁,        a      ′𝑡+𝐻:𝑡+2𝐻−1                =        argmax𝑄¯𝜃(s 𝑡+𝐻   ,a,𝑙),
+                                                                                 a∈{a        (𝑖)𝑡+𝐻:𝑡+2𝐻−1             }𝑁𝑖=1
+                                                                                                                     (2)
+
+Thisbest-of-𝑁styleactionselectionfortheBellmanbackuptrainstheQ-functiontoevaluateactions
+thatmaybebetterthanthoseobservedinthedataset,makingitmoreusefulforpolicyimprovement
+thanSARSA.WerefertothisapproachasTDlearningoverabest-of-𝑁policy(TD-BoN).UnlikeSARSA,
+
+
+
+                                                                                                                        3
+
+===== PDF PAGE 4 =====
+                       SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+however,thebackupusesactionssampledfromthebasepolicy,sotheresultingQ-functionisfitto
+theactiondistributionofanimprovedpolicy.TD-BoNisexpectedtoperformbetterthanSARSAwhen
+thetrainingdatapresentshighcoverageandseveralcounterfactual(andsuboptimal)behaviors.Both
+approachesthatusebootstrappingremainpronetochallengesfrompropagatingsparserewardsignals
+overlonghorizonsandfromlimitedcoverageofrelevantstate-actionpairs[28].Modernroboticdatasets,
+whichoftencontainteleoperatedorhuman-recordedlong-horizontrajectories,exhibitbothchallenges.
+Thus,itisimportanttocarefullydesignthelearningobjectivefortraininggeneralistQ-functions.
+LanguageconditioningforgeneralistQ-functions.Independentofthetrainingobjective,wemust
+choosewhatinputstheQ-functionobtains.Inadditiontothestate-actionpair,wealsoneedtocondition
+anygeneralistQ-functiononsomeformofalanguageinstruction.Thereareseveralchoicesforthis.The
+firstoptionconditionsonlyonthetaskinstruction𝑙,asin 𝑄𝜃(s 𝑡,a 𝑡:𝑡+𝐻−1         ,𝑙) above,sotheQ-function
+modelsthereward-to-goofthefulltask.Thesecondoptionassumesthateachtrajectoryisadditionally
+segmentedintosubtasks,anddenotestheactivesubtaskatstate s𝑡by ˜𝑙𝑡.TheQ-functionthentakes
+boththetaskandtheactivesubtaskasinput,𝑄𝜃(s 𝑡,a 𝑡:𝑡+𝐻−1         ,𝑙,˜𝑙𝑡),butistrainedtomodelonlythevalue
+oftheactivesubtask,i.e.,thereward-to-gounderthesubtaskreward 𝑟˜𝑙𝑡ratherthanthetaskreward
+𝑟𝑙.Thetask 𝑙isincludedasaninputinthisoptiononlytomakepredictingthesubtasktractable:the
+ground-truthsubtask˜𝑙𝑡isnotavailableatinferencetimeandmustbeinferredfromtheobservationand
+thetaskinstruction.ConditioningonthetaskalonemeanstheQ-functionmustassigncreditoverthefull
+long-horizontask,whichispreciselywhatmakesvaluelearningstruggleinthelong-horizonsetting.
+Evaluationsetting:policysteering.OurdownstreamevaluationsettingistousealearnedQ-function
+tosteerrobotbehaviorwhenexecutingpolicy𝜋base[26].Ideally,ageneralistQ-functionshouldbeusable
+foranewtaskspecifiedby𝑙,eitherzero-shotorafterminimalfinetuningtotherobotplatform,without
+trainingavaluefunctionfromscratch[13].Giventhecurrentstates𝑡andlanguageinstruction𝑙,thebase
+policyproposes𝑁candidateactionchunks.TheQ-functionscoreseachchunk,andtherobotexecutes
+thehighest-scoringone,analogoustoEquation2. Ourprobleminthispaperistotrainageneralist
+Q-functioninitializationcapableofsteeringpoliciesacrossseverallong-horizontasks.
+
+3.SeeQ:Subtask-ElicitedQ-FunctionsforLong-HorizonManipulation
+Ouraiminthisworkistotraingeneralistvaluefunctionsforlong-horizontasks.Thisrequiresaddressing
+twochallenges:1)developingavaluelearningrecipethatiseffectiveoverlonghorizonsand2)ensuring
+thatthisrecipecanconvertgeneralistVLMsintoeffectivevaluefunctions.Inthissection,wewilldevelop
+anapproachthataddressesbothofthesechallenges.
+ThecentralchallengeintrainingQ-functionsforlong-horizonroboticmanipulationisthehorizonitself.
+StandardQ-functionsestimateexpectedsuccessovertheentiretask,whichbecomesincreasinglydifficult
+asthenumberofactionsgrows.Indeed,Parketal.[28]   empiricallyshowthatQ-estimationerrorcan
+increasenearlyexponentiallywithhorizoninofflineRL.Theofflinesettingcompoundsthisproblem
+becausedatasetsprovidelimitedcoverageofthemanystate-actionconfigurationsencounteredalong
+longtrajectories.Thus,beforetrainingQ-functionsonvision-languagemodel(VLM)backbones,weask
+howtoreformulatevaluelearningtoavoiddirectlymodelingsparsesuccessoverthefulltaskhorizon.
+Keyidea:LearningQ-valuesatthesubtasklevel.Anaturalwaytoshortenthevalue-learninghorizon
+istoexploitthelocalstructureofmanipulationrollouts,especiallywhenVLMbackbonesareusedfor
+valuelearning.Ifataskdecomposesintosubtaskspansthateachpursuealocalobjective,suchasan
+intermediatestageinamulti-stagemanipulationtaskoranewattemptwithinaprecision-heavystage,
+
+
+
+
+                                                                                                               4
+
+===== PDF PAGE 5 =====
+                          SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+
+
+
+
+
+
+
+
+
+
+
+Figure2:OverviewoftheSeeQvalue-functionarchitecture.Themodelfirstrollsouttheactivesubtaskatstate                                              sintext
+usinganext-tokenpredictionloss,andthenpredictsascalarvalue𝑄𝜃(s,a,𝑙,      ˜𝑙) fortheinputstate-actionpairconditionedon
+thetaskinstructionandthesubtask.Ground-truthsubtaskannotationssupervisetherolloutduringtraining;atinferencethe
+modelconditionsonitsownpredictedsubtask.
+
+thevaluefunctioncanevaluateprogresstowardtheimmediateobjectiveratherthanpredicteventual
+tasksuccess. ClassicalhierarchicalRLusesarelateddecomposition[25,31],buttypicallyrelieson
+hand-specifiedsubgoalsandahigh-levelpolicythatselectsamongthem.Inoursetting,subtasksare
+expressedinlanguage,allowingasinglelanguage-conditionedQ-functiontoinfertheactivesubtaskand
+evaluateactionsagainstit.
+FollowingSection2,weassumethateachtrajectory     𝜏∈ 𝒟 preispairedwithataskinstruction 𝑙and
+segmentedintosubtaskspans1,where ˜𝑙𝑡denotestheactivesubtaskat s𝑡. Wedefineasparsebinary
+rewardforeachspan,with𝑟˜𝑙𝑡(s 𝑡) = 1whentheactivesubtaskterminatesand 0otherwise,following
+priorwork[18].RatherthanlearningaQ-functionforthefulltask 𝑙,SeeQpredictsthevalueofthe
+inputactionchunkfortheactivesubtask˜𝑙𝑡,assumingpolicy𝜇isfollowedthereafter:
+                                                          [︃∞∑︁                ⃒⃒⃒s𝑡,a 𝑡:𝑡+𝐻−1 ]︃
+                            𝑄𝜇(s 𝑡,a 𝑡:𝑡+𝐻−1         ,˜𝑙𝑡) =E   𝜇𝛾𝑗·𝑟 ˜𝑙𝑡(s 𝑡+𝑗   )             .                  (3)
+                                                            𝑗=0
+
+Explicitlydecodingthesubtask.Sincetheground-truthsubtask    ˜𝑙𝑡isnotavailableatinferencetime,
+theQ-functionmustinferitfromtheobservationandthetaskinstruction.SeeQexplicitlyrunsthis
+inference:themodelfirstautoregressivelydecodestheactivesubtaskintext,ˆ𝑙𝑡∼𝑝   𝜃(·|s  𝑡,𝑙),andthen
+predictstheQ-valueconditionedonit,𝑄𝜃(s 𝑡,a 𝑡:𝑡+𝐻−1         ,𝑙,ˆ𝑙𝑡).Thesubtaskpredictionissupervisedwitha
+next-tokenpredictionlossontheground-truthannotation˜𝑙𝑡 = (˜𝑤  𝑡,1 ,...,˜𝑤   𝑡,𝑀),
+                                                        [︃     𝑀∑︁                               ]︃
+                          ℒsubtask(𝜃) =−E          𝜏∼𝒟 pre,𝑡1      log𝑝     𝜃(˜𝑤  𝑡,𝑚|˜𝑤   𝑡,<𝑚,s 𝑡,𝑙),                (4)
+                                                          𝑀   𝑚=1
+
+whilethevalueheadisconditionedontheground-truthsubtaskduringtraining. TheTDtargetfor
+Equation3isconstructedusingatargetnetwork𝑄            ¯𝜃:
+
+                           𝐻−1∑︁                                    (︁                               )︁
+                     𝑦𝑡 =        𝛾𝑗𝑟˜𝑙𝑡(s 𝑡+𝑗   )+𝛾   𝐻(1−𝐼       𝑡)·𝑄   ¯𝜃s𝑡+𝐻   ,a′𝑡+𝐻:𝑡+2𝐻−1              ,𝑙,˜𝑙𝑡+𝐻,             (5)
+                            𝑗=0
+wherea′𝑡+𝐻:𝑡+2𝐻−1         isthebackupactionchunkand𝐼𝑡indicatesasubtaskboundaryin𝑡:𝑡+𝐻−1       .Note
+thatwedonotbootstrapacrosssubtaskboundariesasitdefeatsthepurposeofsubtask-levelQ-functions;
+
+   1Severalrobotdatasetsincludesubtaskannotations.Whenunavailable,theycanbegeneratedbypromptingVLMs.
+
+
+
+
+                                                                                                                             5
+
+===== PDF PAGE 6 =====
+                       SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+thebackupthereforeappliesonlywhen𝐼𝑡 = 0.TheoverallobjectiveofSeeQcombinessubtask-levelTD
+learningwiththesubtask-predictionloss:
+
+                                  ℒSeeQ(𝜃) =ℒ       TD(𝜃)+𝜆       subtaskℒsubtask(𝜃),                         (6)
+
+where ℒTDregresses 𝑄𝜃to 𝑦𝑡asinEquation1and     𝜆subtaskcontrolsthestrengthofthenext-token
+predictionloss.Inprinciple,theactivesubtaskneednotbeexplicitlydecoded:theQ-functioncould
+conditiononlyonthefull-taskinstructionwhilebeingtrainedtomatchthevalueoftheactivesubtask,
+relyingonitshiddenrepresentationstoinferthatsubtaskimplicitly.However,explicitlydecodingthe
+activesubtaskatinferencetimeandconditioningvaluepredictionisexpectedtoencourageconsistency
+betweentheinferredsubtaskanditsvalue.Thisisparticularlyimportantnearsubtaskboundaries,where
+similarimageobservationsmaycorrespondtodifferentsubtasksandimplicitinferencecanproducenoisy
+valuesthatincorrectlysteerthepolicy.SeeQthereforedecodestheactivesubtaskbeforepredictingits
+value(Figure2).WevisualizevaluepredictionswithandwithoutexplicitsubtaskdecodinginFigure7.
+ImplementationwithaVLMbackbone.Weparameterize   𝑄𝜃withaPaliGemmaVLM[5]andpretrain
+itonbroadrobotdatabeforefinetuningonthetargettask.TheVLMprovidesvision-languagepriorsfor
+recognizingtaskprogressandinterpretinginstructions,whileregularizingtheseinputspacesduring
+downstreamfinetuning.Becauseitlacksaprioroverrobotactions,robotpretrainingadditionallyexposes
+themodeltodiverseactionchunksacrosstasksandembodiments,withtheaimofregularizingitsaction
+conditioningandreducingmemorization.WediscussimplementationdetailsinAppendixA.1.4.
+WhilethearchitectureinSeeQcanbeutilizedwithanyvaluelearningobjective,weusetheTD-BoN
+objectiveasdefinedinEquation2:wesamplecandidateactionchunksfrom      𝜋baseandselecttheone
+withthehighestvalueunder𝑄¯𝜃asthetargetactionchunkthatappearswithintheBellmanbackup.As
+discussedinSection2,thisalignstheTDbackupwiththebest-of-   𝑁steeringprocedureusedatinference
+time.WeexaminevalueoverestimationinAppendixA.1.3.
+Test-timeinference.Givenanewstate     s𝑡andtask𝑙,SeeQfirstrollsouttheactivesubtask    ˆ𝑙𝑡intext,
+andthenscoreseachcandidateactionchunkproposedby𝜋basewith𝑄𝜃(s 𝑡,a 𝑡:𝑡+𝐻−1         ,𝑙,ˆ𝑙𝑡).Weusethis
+Q-valueforbest-of-𝑁policysteering(asdiscussedinSection2).
+
+4.Experiments
+Implementationsetup.WetrainSeeQintwostages.WefirstpretrainaPaliGemma-basedQ-function
+onRoboCOIN[33],restrictedtoitsbimanualembodiments,whichyields131tasksandapproximately
+40kepisodes.WethenfinetunetheresultinggeneralistQ-functionondatafromeachtargettask;the
+amountofdownstreamdatadiffersacrosstasks.Weuse 𝜋0.5  [14]asourbasepolicyandfinetuneit
+directlyonthesametarget-taskdata.Acrossmethods,weuse𝑁= 8  candidateactionchunksforboth
+TD-BoNbackupsduringtrainingandbest-of-𝑁policysteeringatinference. Weaveragethesubtask
+predictionlossoversubtasktokensandassignitaweightof𝜆subtask = 0.1.
+Tasks.Weevaluateonfourreal-world,long-horizonbimanualmanipulationtasksat60Hz(Figure3)
+thattesttheabilityoftheQ-functiontrainedviaSeeQtosteerarobotpolicythroughlong,multistage
+tasksthatoftendemandpreciselow-levelbehavior.WeoftenobservethataQ-functionisneededtoselect
+thebestactioninstatesrequiringprecisionandtopreventerrorsfromcompoundingoverlongerrollouts.
+1. shirt-hang[         11](1–2min;386episodes):removeahangerfromarod,insertitintobothsleevesof
+   at-shirt,andhangtheshirtbackontherod.Thetaskdemandsbimanualcoordinationandprecise
+   positioningtoguidethehangerintoeachsleeve.
+
+
+
+                                                                                                               6
+
+===== PDF PAGE 7 =====
+                        SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+
+
+
+
+
+
+
+
+       (a)shirt-hang                (b)lid-sealing             (c)grocery-packing          (d)LEGO-disassembly
+Figure3:Ourbimanualreal-robotevaluationtasks.Top-camerasnapshotsfromdatasetdemonstrationsofthefourreal-
+worldtasks.ThreetasksaresetuponabimanualxArm-7platform,andoneusesabimanualYAMplatform.SeeAppendixA.1.5
+fortaskdefinitionsandevaluationprotocols.
+
+2. lid-sealing[   11](1–2min;447episodes):pickupthelidofafood-storagecontainer,placeitonthe
+   container,andcloseallfourlatchingflaps.Thetaskdemandsprecisealignmentofthelidandrimfor
+   propersealing.
+3. grocery-packing[                2](1–3min;473episodes):packdeformablegroceryitemsofvaryingshapesand
+   sizesintoboxes.Thetaskdemandsgraspingadiversesetofobjects;followinginstructions,which,
+   unlikeinthetwotasksabove,varyacrossepisodesinboththesetofobjectsandtheboxestheyare
+   assignedto;andbimanualcoordination,asanobjectmustbehandedfromonearmtotheotherwhen
+   itliesonthesideoppositeitstargetbox.
+4. LEGO-disassembly(1–2min;97trainingepisodes):separateassembledLEGOblocksofdifferent
+   colorsandplaceeachblockintothetrayofthematchingcolor. Similartogrocery-packing,the
+   instructionvariesacrossepisodes,sincethepairingofblockcolorsandtraycolorschanges.Thetask
+   demandsreasoningabouttheorientationinwhichtoholdtheblocksandhowtopullthemapart,as
+   wellasbimanualcoordinationforhandoffs.
+Researchquestions.Ourexperimentsaredesignedtoanswerthefollowingquestions:
+Q1.CanSeeQsteerthebasepolicytoimproveitsrobustnessandperformance?
+Q2.WhatkindsoftrainingdataimprovethequalityoftheQ-functionlearnedviaSeeQ?
+Q3. HowdoesSeeQcomparetostandardMonteCarlo/TD-trainedvaluefunctionsatthetaskleveland
+     SARSA-trainedvaluefunctionsatthesubtasklevel?
+Q4.HowcriticalisgeneralistpretrainingtothesuccessofSeeQ?
+Q5. HowmuchdoessubtaskinstructionsupervisioncontributetotheefficacyofSeeQ,andhow
+     importantisdecodingthepredictedsubtaskattesttime?
+WewillalsoprovideseveraldiagnosticvisualizationstounderstandthebehaviorofSeeQ.
+
+4.1.MainResults:PolicySteeringonReal-WorldLong-HorizonTasks
+Wereportsuccessratesforthebasepolicyandthesame
+policysteeredbyaSeeQQ-functioninTable1,select-                  Task                       Data   Base  SeeQ
+ingamong𝑁= 8  actionchunkssampledateachstep.                    shirt-hang          RaC    10/2422/24
+Westudypolicysteeringundertwogroupsofsettings,                  lid-sealing               RaC    10/2415/24
+withdatasetsthatvaryincoverageandsuboptimality.                 grocery-packingTeleop   9/2417/24
+                                                                LEGO-disassembly        Teleop   5/2410/24
+RaC[11]data.Forshirt-hangandlid-sealing,datais                  Table1:Policysteeringresults.Successratesover24
+collectedwithRaC[11]:thepolicyrunsautonomously                  trialsforthebasepolicyandforthesamepolicysteered
+untilitbeginstomakeamistake,atwhichpointa                       bySeeQwithbest-of-𝑁actionselection(𝑁= 8).
+humanteleoperatortakescontroltodemonstratecor-
+rectionsandrecoveries. Thesetrajectoriesthereforecombinesuboptimalpolicyactionswithexpert
+
+
+
+
+                                                                                                                   7
+
+===== PDF PAGE 8 =====
+                            SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Figure4:Qualitativevaluepredictionsforourapproachcomparedtobaslineapproaches.Panels(b)and(c)bothshow
+thevaluesofselectedbest-of-𝑁actionchunksinaSeeQevaluation.(a)Allcriticsevaluaterecordeddatasetactionchunks.On
+aheld-outRoboCOINtrajectory,task-levelTDprovidesalmostnosignalformostofthetrajectory,consistentwithcompounding
+bootstrappingerrors,whileMCpredictionsarenoisy,potentiallyreflectingspuriouscorrelations.(b)lid-sealing:Thevalue
+dropsatframe3afterafailedflapclosure,followedbyrecoveryatframe4.(c)grocery-packing:Valuedropsatframes1
+and3correspondtofailedgrasps,followedbyrecoveryinbothcases;BCoftenstrugglesrepeatedlywithobjectssuchasthe
+Pringlesbag.Thefinalsubtaskswitchappearsdelayedbecausesubtaskdecodingrunslessfrequentlythanactionreplanning.
+SolidcurvesdenoteSeeQandTD-BoN;dashedcurvesdenoteSARSAandMC.RedverticaldashedlinesmarkSeeQ-predicted
+subtaskswitchesandareomittedfromthetask-levelvalueplot.
+
+
+                                                                                                                                       8
+
+===== PDF PAGE 9 =====
+                        SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+humaninterventions.WhentrainingboththepolicyandtheQ-functiononthisdata,SeeQraisesthe
+successrateofshirt-hangfrom10/24to22/24andoflid-sealingfrom10/24to15/24.
+Teleoperationdata.Forgrocery-packingandLEGO-disassembly,downstreamdataconsistssolely
+ofexpertdemonstrations,collectedviahumanteleoperation. Ongrocery-packing,SeeQimproves
+thesuccessrateofthebasepolicyfrom9/24to17/24,indicatingthatsteeringremainsbeneficialwith
+expertdemonstrationsalone.TheLEGO-disassemblydatasetisparticularlylimited:itcontainsonly97
+episodes,allstartingfromthesameblockconfiguration(shapeandorientation),resultinginnarrow
+state-spacecoverage.Eveninthissetting,SeeQimprovesthepolicysuccessratefrom5/24to10/24.
+
+4.2.ComparingSeeQtoOtherValueLearningObjectives
+Next,wecompareSeeQagainstbaselineandpriorapproachesforfittingvaluefunctions:task-level
+MonteCarloreturnfitting,subtask-levelSARSA,andtask-levelTDlearning.Weevaluatethesemethods
+onshirt-hangandgrocery-packing.AllmethodsusethesamePaliGemmabackbone,arepretrained
+onRoboCOIN,andarefinetunedonidenticaltask-specificdata. Theydifferonlyinthereturnthey
+predict,theactionusedforbootstrapping,andwhethertheyexplicitlypredicttheactivesubtask.The
+task-levelmethodsuseadiscountfactorof 0.9995 ,comparedwith 0.999  forthesubtask-levelmethods,
+toaccommodatethelongerreturnhorizon.
+Task-levelMC.Priorworklearnsstate-basedvaluefunctions                 Objective          shirt-hang grocery-packing
+byregressingtoobservedMCreturns[9,13].Weapplythis                     Basepolicy            10/24         9/24
+strategytoanaction-valuefunctiontotestwhetherdirect
+returnregressionsufficesforpolicysteering,comparedwith                Task-levelMC          9/24         10/24
+SeeQ’ssubtask-basedTDapproach.Thisbaselineconditions                  Task-levelTD          12/24         9/24
+onthefull-taskinstruction𝑙andfitstheobserveddiscounted                Subtask-levelSARSA   13/24        10/24
+returntotaskcompletion,asdescribedinSection2.Con-                     SeeQ(Ours)     22/24       17/24
+cretely,itusesthesquared-errorlossinEquation1with                     Table2:Comparisonofvalue-learningobjec-
+𝑦𝑙𝑡 replacedby 𝐺𝑙𝑡 =∑︀𝑇−𝑡𝑗=0  𝛾𝑗𝑟𝑙(s 𝑡+𝑗   ),where 𝑇isthefinal        tives.Successratesonshirt-hangandgrocery-
+timestepoftherecordedtrajectory.Wealsotriedalternative                packing.Fittingvaluesofthedatacollectionpolicy
+losses,includingcross-entropy[8],inpreliminaryexperi-                 underperformsSeeQ,whiletask-levelMCandTD
+mentsbutfoundnonoticeabledifferenceinperformance.                     offerlittleimprovementoverthebasepolicy.
+Thetargetsarecomputedentirelyfromthedataset,withnobootstrappingortargetnetwork. This
+baselineneitherpredictsnorconditionsonasubtaskandusesnonext-tokenpredictionloss.
+Subtask-levelSARSA.ThisbaselineretainsSeeQ’ssubtaskrewards,boundarytermination,autoregres-
+sivesubtaskconditioning,andnext-tokenloss. ItreplacesthebackupactioninEquation5withthe
+nextactionchunkrecordedinthedataset,a     ′𝑡+𝐻:𝑡+2𝐻−1                =a   𝑡+𝐻:𝑡+2𝐻−1         ,followingtheSARSAupdatein
+Equation1.Thevaluelossthereforeevaluatescontinuationunderthedataset’sbehaviorpolicy,without
+maximizingoverpolicycandidatesasinEquation2.ComparingthisbaselinewithSeeQtestswhether
+thebest-of-𝑁backupimprovessteeringbeyondsubtask-levelpolicyevaluation.
+Task-levelTDlearning.Thisbaselinetestswhetherabest-of-             𝑁TDobjectiveiseffectivewithoutthe
+subtaskformulation.ItminimizestheTDlossinEquation1usingthefull-taskreward    𝑟𝑙andthebest-of-𝑁
+backupinEquation2.Liketask-levelMC,itconditionsonlyon    𝑙andusesneithersubtaskprediction
+nornext-tokenloss.Itsbackupscontinueacrossintermediatesubtaskboundariesandterminateonlyat
+theendofthetask.AllTDvariantsusemulti-steptargetsthataccumulatediscountedrewardsoverthe
+backupinterval.
+
+
+
+
+                                                                                                                    9
+
+===== PDF PAGE 10 =====
+                        SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+Results.Table2showsthatSeeQoutperformsallevaluatedbaselinesonbothtasks.Task-levelMCand
+TDlearningofferlittleimprovementoverthebasepolicy,whilesubtask-levelSARSAprovidesamodest
+gainonshirt-hangandaone-trialgainongrocery-packing.Theseresultssuggestthatboththesubtask
+formulationandthebest-of-𝑁backupcontributetoeffectivepolicysteering,withgainsonbothmixed
+policyandhumaninterventiondataandpurelyexpertdemonstrations.
+
+4.3.ImportanceofPretrainingandVLMInitializationforSeeQ
+ToquantifythebenefitsofinitializingSeeQfromageneralVLMbackboneandpretrainingonbroad
+robotdata,weevaluatetwobaselines.First,wecompareagainstatask-specificvaluefunctiontrained
+ontarget-taskdataalone.Forafaircomparison,thisbaselineusesthesameTD-learningobjectiveand
+best-of-𝑁policyextractionwiththesamebasepolicy.Italsopredictstheactivesubtaskasacategorical
+tokenandconditionsitsvaluepredictiononthistoken.ItsarchitectureconsistsofapretrainedResNet-50
+imageencoderfollowedbyanMLP,followingthedesigninKumaretal.[18]   .Eachcamera’sfeaturemap
+ispooledusinglearnedspatialweightsandprojectedtoanembedding.ThevalueMLPcombinesthese
+cameraembeddingswiththeflattenedactionchunkandalearnedsubtaskembedding.Next,weevaluate
+SeeQwithoutrobotdatapretraining.ThisablationretainsSeeQ’sarchitectureandtrainingobjective
+butskipstherobotdatapretrainingstage,finetuningthepretrainedPaliGemmabackbonedirectlyonthe
+targettask,shirt-hang.WeobserveinTable3thatwiththesameVLMbackboneandSeeQobjective,
+generalrobotdatapretrainingraisessuccessfrom8/24to22/24.Inaddition,SeeQoutperformsa
+task-specificvaluefunction,indicatingthatbothpretrainingandVLMinitializationarecritical.
+
+
+          Valuefunction                         Robotpretraining  VLMinitialization  Successrate
+          Basepolicy                                       —                  —             10/24
+          Task-specific(ResNet-50+MLP,TD-BoN)      ✗                        ✗             16/24
+          SeeQminuspretraining                     ✗                        ✓             8/24
+          SeeQ(Ours)                                         ✓                       ✓           22/24
+Table3:ImportanceofpretrainingandVLMinitializationsforSeeQ,evaluatedonshirt-hang.Columnsindicatewhether
+thevaluefunctionusesrobotdatapretrainingandVLMinitialization.ObservethatbothrobotdatapretrainingandbaseVLM
+initializationareimportantforthesuccessofSeeQ.
+
+WehypothesizethatSeeQwithoutrobotpretrainingperformspoorlybecauserobotactionscomefroma
+distributionunseenduringpretrainingoftheVLMbackbone.Directtarget-taskfinetuningmaytherefore
+overfittoimagefeatures,whilepretrainingondiverserobotdatacanhelpalleviatethisissue.Figure5(b)
+comparesimage-gradientnormswithandwithoutrobotpretrainingtoexaminethishypothesisand
+providesevidencethatsupportsthishypothesis:notethatthesensitivityoftheQ-functiontovisual
+observationsishigherwithoutpretraining2.
+
+4.4.AblationStudy:EffectofPredictingSubtasksandConditioningonThem
+Next,weassesstheimportanceofpredictingtheactivesubtaskandconditioningvalueestimationonit
+forshirt-hang.Inthefirstvariant,weremovesubtaskpredictionandconditioning,trainingthemodel
+withthesubtask-levelTDlossalone.Inthesecondvariant,weretainthesubtaskpredictionlossbutdo
+notconditionthevalueheadonthesubtask.Thesubtaskisthereforenotdecodedatinferencetimeand
+isrepresentedonlyimplicitlyinthemodel’sactivations.
+
+   2ThesensitivitytobothimagesandactionsishigherfortheResNet-50baseline,implyingthatitmighthavespuriouslyfitto
+bothactionandstatefeatures,whilenorobotpretrainingwithSeeQsuppressessensitivitytoactionsspecifically.
+
+
+
+                                                                                                                    10
+
+===== PDF PAGE 11 =====
+                        SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+As shown in Table4, removing the sub-                  Variant                                    Successrate
+taskpredictionlosscausesthesteeredpolicy               Basepolicy                                        10/24
+tounderperformthebasepolicy(8/24vs.
+10/24).Addingthepredictionlossimproves                 Subtask-levelTD                                   8/24
+                                                       Nosubtaskprediction,nosubtaskconditioning
+successto15/24,evenwithoutcondition-                   Subtask-levelTD                                   15/24
+ingvaluepredictionsonthepredictedsub-                  Subtaskprediction,nosubtaskconditioning
+task. Explicitlydecodingthesubtaskand                  SeeQ(Ours)                               22/24
+conditioningvalueestimationonitfurther
+improvessuccessto22/24. Figure7illus-               Table4:Ablationofsubtaskelicitationonshirt-hang.Subtaskpre-
+trateshowsubtaskconditioningalignsvalue             dictionsupervisionimprovessuccess,withfurthergainsfromexplicitly
+resetswithpredictedsubtaskchanges.                  conditioningvalueestimationonthepredictedsubtask.
+
+
+4.5.DiagnosticVisualization:QualitativeAnalysisofValue-FunctionLandscapes
+VLMpretrainingprovidesregularizationinthevision-languagespace.Wehypothesizethatpretrainingon
+diverserobotdatahelpsthecriticlearnactionconditioningwhilereducingoverfittingtoimagefeatures
+duringtarget-taskfinetuning. Toexaminethishypothesis,wecompareSeeQ,SeeQwithoutrobot
+pretraining,andthetask-specificResNet-50criticonsixcompleteheld-outshirt-hangtrajectories.All
+threecriticsusesubtask-levelreturnsandconditionontheirownpredictedsubtask,decodedatevery
+frame. Ateachframe,theyscorethesameeightcached 𝜋0.5  actionchunks,andbothgradientsare
+evaluatedatthatcritic’shighest-valuedcandidate.Theselectedactioncandifferacrosscritics.
+Figure5compareslocalsensitivitytoactionsandimages.Panel(a)shows          ‖∇a𝑄‖   2innormalized60×14
+actioncoordinates.Panel(b)shows‖∇𝐼𝑄‖   2,with𝐼concatenatingallthree224×224     RGBcamerainputs
+inthenetwork’s[−1,1]coordinates.Bothhistogramspoolall12,582frames.
+Results.WeobservethatSeeQattainsamedianimage-gradientnormof                    0.093 ,comparedwith 0.323
+withoutrobotpretrainingand 0.494  forResNet-50.The 3.5×   reductionrelativetodirectVLMfinetuning
+isconsistentwithourhypothesisthatrobotpretrainingreducessensitivitytoimagefeatures.Itsmedian
+action-gradientnormis 0.093 ,comparedwith 0.673  forResNet-50(7.2×   lower). However,theno-
+pretrainingcritichasanevensmalleraction-gradientmedianof0.058  despiteworsesteeringperformance
+(8/24),suggestingthatitmaybeinsufficientlydiscriminativebetweencandidateactionsandmaynot
+usetheactioninputmeaningfully.
+
+5.RelatedWork
+Recentrobotlearninghasincreasinglyfollowedtherecipeofscalingdataandmodelcapacity,with
+substantialsuccess[14,15,27,38].However,pureimitationlearningstrugglestolearnfromdiverse,
+potentiallysuboptimaldata[17]andremainsbrittleonlong-horizontasks,whereerrorscompound
+overtime[4,29].Toaddresstheselimitations,priorworkhasexploredtrainingvaluefunctionswith
+RL[6,18]andusingthemtoguide[26]orimprovepolicies[24].However,thesemethodstypically
+instantiatevaluefunctionswithsmallnetworksanduselittlepretrainingdata[6,18,26,34],ifany[24].
+Thus,thevaluefunctionsdonotinheritthebroadpretrainingthatmakesgeneralistpoliciesuseful,and
+hence,requiretask-specificdemonstrationsbeforetheycanbedeployed.
+Arecentlineofworkhassoughttoscalevalue-functionlearninginroboticsinthesamespiritasgeneralist
+imitationlearning[7,16,19,23,30].Forexample,Springenbergetal.[30]    andChebotaretal.[7]
+trainlargetransformerbackbonesfromscratchwithtemporal-difference(TD)learning,butdonot
+
+
+
+
+                                                                                                                   11
+
+===== PDF PAGE 12 =====
+                       SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Figure5:Actionandimagesensitivityonsixcompleteheld-outshirt-hangtrajectories.(a)Action-gradientnorms.
+(b)Jointimage-gradientnormsacrossthreecameras.Allthreecriticsusethesame 12,582   framesandeightcachedpolicy
+candidates;gradientsareevaluatedateachcritic’sselectedcandidate.NopretrainingdenotesSeeQfinetuneddirectlyfrom
+PaliGemma.Barheightsarepercentagesofframesinsharedlogarithmicallyspacedbins;dashedlinesdenotemedians.
+
+leveragemodernlarge-scalevision-languagepretraining.Incontrast,Leeetal.[19]   finetuneaQwen-
+3-VLmodel[3]onbroadrobotdatatoobtainaVLM-scalerewardmodel.Relatedeffortslearnpurely
+state-basedvalueorprogressestimates:WCM[9]regressesMonteCarlo(MC)returns,RynnValue[12]
+predictsobservedtime-to-completion,andRobometer[22]combinesframe-levelprogressandsuccess
+supervisionwithtrajectorypreferences.Thesepredictionsaretrainedusingtrajectory-derivedtargets
+ratherthanTDbackups.Suchapproachesaddressthechallengeoffittingvalueorrewardmodelsat
+largeparametricscale,butlong-horizonvaluelearningremainsdifficult.DirectsupervisionwithMC
+returns[9,16]orobservedprogressavoidsTDcreditassignment,buttiesthetargetstothebehaviors
+andcoverageofthetrainingdata.Conversely,methodsthatrelyonTDlearning[32]mustpropagate
+sparsesuccesssignalsoverlonghorizons.Ourworkaddressesthistradeoffbytraininganaction-value
+functionwithTDovershorter-horizonsubtasks,supportingtest-timesteeringagainstthelearnedcritic.
+Wefurthershowthatexplicitlypredictingthesubtaskintextimprovesvalueestimation,aslanguagecan
+superviseintermediatefeaturesforassessingtheactivesubtaskatagivenstate.
+Priorworkhasalsoexploredsimilarstylesofautomaticsubtaskdecomposition,butprimarilyforpolicy
+learningratherthanvaluelearning[1,14,36].Forexample,Intelligenceetal.[14]   trainahigh-level
+VLMtopredictper-stepsubtaskinstructionsforalow-levelcontroller,whileZhangetal.[36]   discover
+visualsubgoalsfromphaseshiftsinapretrainedrepresentationandusethemtoconditionimitation
+policiesandshaperewards.Incontrast,weusesubtaskdecompositiontodefinethepredictionproblem
+forageneralistQ-function:themodelinfersthecurrentsubtaskandestimatesthevalueofanactionfor
+completingthatsubtaskattesttime,withoutrequiringsubtaskannotationsoranyadditionalsubtask
+informationatdeployment.Thismakesourapproacheffectiveyetfreeoftest-timeassumptions.
+
+6.Discussion,Conclusion,andFutureWork
+
+WepresentedSeeQ,anapproachfortraininggeneralistQ-functionsthatsteerrobotpoliciesonlong-
+horizontasks.Bypredictingvaluesfortheactivesubtask,SeeQshortensthecredit-assignmenthorizon
+whileretainingTDlearningandbest-of-𝑁backupsforpolicyimprovement.Explicitlypredictingthe
+
+
+
+
+                                                                                                                12
+
+===== PDF PAGE 13 =====
+                      SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+subtaskinlanguageallowsthevaluefunctiontousethisstructurewithoutrequiringsubtaskannotations
+atdeployment.Acrossfourreal-worldbimanualmanipulationtasks,SeeQraisestheaveragesuccessrate
+from35.4%to66.7%(1.88×   ),withimprovementsonvariousdatacompositions.Ourablationshighlight
+theimportanceofrobotdatapretraining,thebest-of-𝑁backup,andexplicitsubtaskconditioning.These
+findingssuggestthatchoosinganappropriatepredictionhorizonandusinglanguagetostructurevalue
+estimationareusefulingredientsforgeneralistvaluelearning.
+Limitationsandfuturework.SeeQreliesonsubtaskannotationsduringtraining,butdecomposing
+manipulationtrajectoriesintodiscretespanscanbeambiguous,particularlyduringrecoveriesornear
+subtaskboundaries.Incorporatingpastframesandusingfiner-grainedannotationsmaypartlymitigate
+thisambiguity,buttheappropriatesubtaskgranularityremainstask-dependent.Atdeployment,errors
+insubtaskpredictioncancausethecritictoevaluateactionsagainstanincorrectobjective.Learning
+decompositionsthatareusefulforvalueestimationandaccountingforuncertaintyovertheactivesubtask
+arepromisingdirectionsforaddressingthislimitation.Moreover,optimizingthevalueofthecurrent
+subtaskfavorslocalprogress,whichneednotalignwiththeoveralltask. Forexample,arobotmay
+knockoveranotherobjectwhilepackingthecurrentone,makingsubsequentsubtasksharderwithout
+reducingprogressontheactivesubtask.Combiningsubtask-levelvalueswithestimatesofdownstream
+consequencescouldaddressthistradeoffwhilepreservingthebenefitsofshorter-horizonlearning.
+Finally,ourevaluationusestheQ-functiontoselectamongactionchunksproposedbyafixedbasepolicy,
+sosteeringislimitedbythequalityanddiversityofthesecandidates.Producingmoreexploratorybase
+policiesandusingthelearnedQ-functiontodirectlyimprovethepolicyisanaturalnextstep. Our
+experimentsalsofinetunethegeneralistvaluefunctiononeachtargettask;evaluatingtransferwithless
+downstreamdata,orwithouttask-specificfinetuning,wouldfurtherclarifythescopeofitsgeneralization.
+
+Acknowledgements
+WethankYizhouLiforherhelpwithsubtaskannotationoftheexistinglid-sealingRaCdataanddata
+collectionfortheLEGO-disassemblytask.WethankKshitizandRobynWuforsupportwiththebimanual
+grocery-packingsetupanddatafromtheirforthcomingwork[2].WethankNiharikaPantandNaveen
+Enockforhelpwithrobotsetups.WethankLehongWu,AnthonyLiang,AbhishekGupta,AykutOnol,
+andKushalAroraforinformativediscussionsandfeedbackonanearlierversionofthiswork.Wethank
+membersoftheCMUAIRelabfortheirsupport.
+ThisworkisprimarilysupportedbyaToyotaResearchInstituteU3.0award. Wealsoacknowledge
+supportfromtheOfficeofNavalResearchunderN00014-24-12206andaGoogleTPUBuildersprogram
+gift.WethanktheTPUresearchcloud(TRC)programfortheirsupportwithGoogleTPUresourcesthat
+madethisworkpossibleandGeminiAcademicGrantsprogramforprovidingGeminicredits.
+
+References
+
+ [1] MichaelAhn,AnthonyBrohan,NoahBrown,YevgenChebotar,OmarCortes,ByronDavid,Chelsea
+      Finn,ChuyuanFu,KeerthanaGopalakrishnan,KarolHausman,etal. Doasican,notasisay:
+      Groundinglanguageinroboticaffordances.arXivpreprintarXiv:2204.01691,2022.
+
+ [2] Anonymous.Buildingexploratoryvision-language-actionmodelsviamidtraining,2026.Manuscript
+      inpreparation.
+
+
+
+
+                                                                                                            13
+
+===== PDF PAGE 14 =====
+                      SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+ [3] ShuaiBai,YuxuanCai,RuizheChen,KeqinChen,XionghuiChen,ZesenCheng,LianghaoDeng,Wei
+     Ding,ChangGao,ChunjiangGe,etal.Qwen3-vltechnicalreport.arXivpreprintarXiv:2511.21631,
+     2025.
+
+ [4] SuneelBelkhale,YuchenCui,andDorsaSadigh.Hydra:Hybridrobotactionsforimitationlearning.
+     InConferenceonRobotLearning,pages2113–2133.PMLR,2023.
+
+ [5] LucasBeyer,AndreasSteiner,AndréSusanoPinto,AlexanderKolesnikov,XiaoWang,DanielSalz,
+     MaximNeumann,IbrahimAlabdulmohsin,MichaelTschannen,EmanueleBugliarello,Thomas
+     Unterthiner,DanielKeysers,SkandaKoppula,FangyuLiu,AdamGrycner,AlexeyGritsenko,Neil
+     Houlsby,ManojKumar,KeranRong,JulianEisenschlos,RishabhKabra,MatthiasBauer,Matko
+     Bošnjak,XiChen,MatthiasMinderer,PaulVoigtlaender,IoanaBica,IvanaBalazevic,JoanPuigcerver,
+     PinelopiPapalampidi,OlivierHenaff,XiXiong,RaduSoricut,JeremiahHarmsen,andXiaohuaZhai.
+     Paligemma:Aversatile3bvlmfortransfer,2024.URLhttps://arxiv.org/abs/2407.07726.
+
+ [6] ChethanBhateja,DerekGuo,DibyaGhosh,AnikaitSingh,MananTomar,QuanVuong,Yevgen
+     Chebotar,SergeyLevine,andAviralKumar. RoboticofflineRLfrominternetvideosviavalue-
+     functionpre-training. InNeurIPS2023FoundationModelsforDecisionMakingWorkshop,2023.
+     URLhttps://openreview.net/forum?id=Rfc9zK6PNO.
+
+ [7] YevgenChebotar,QuanVuong,KarolHausman,FeiXia,YaoLu,AlexIrpan,AviralKumar,Tianhe
+     Yu,AlexanderHerzog,KarlPertsch,etal.Q-transformer:Scalableofflinereinforcementlearning
+     viaautoregressiveq-functions.InConferenceonRobotLearning,pages3909–3928.PMLR,2023.
+
+ [8] JesseFarebrother,JordiOrbay,QuanVuong,AdrienAliTaïga,YevgenChebotar,TedXiao,Alex
+     Irpan,SergeyLevine,PabloSamuelCastro,AleksandraFaust,etal.Stopregressing:Trainingvalue
+     functionsviaclassificationforscalabledeeprl.arXivpreprintarXiv:2403.03950,2024.
+
+ [9] SenyuFei,XiaopengYu,SiyinWang,XianzhongZhao,JingjingGong,andXipengQiu.WCM:A
+     worldcriticmodelforvision-language-actionreinforcementlearning,2026.URLhttps://arxiv.
+     org/abs/2607.29613.
+
+[10] YuchunFeng,JinliangZheng,ZhihaoWang,DongxiuLiu,JianxiongLi,JiangmiaoPang,TaiWang,
+     andXianyuanZhan. Demystifyingactionspacedesignforroboticmanipulationpolicies,2026.
+     URLhttps://arxiv.org/abs/2602.23408.
+
+[11] ZheyuanHu,RobynWu,NaveenEnock,JasmineLi,RiyaKadakia,ZackoryErickson,andAviral
+     Kumar.Rac:Robotlearningforlong-horizontasksbyscalingrecoveryandcorrection,2025.URL
+     https://arxiv.org/abs/2509.07953.
+
+[12] DongchiHuang,HongyinZhang,BohanHou,SitengHuang,ZhianSu,HangGuo,TongLu,
+     ZhaofengXu,JiahaoTang,JianfeiYang,DonglinWang,PeixiPeng,MingxiuChen,DeliZhao,and
+     XinLi.RynnValue:Scalingroboticvaluefoundationmodelswithtemporaldistance,2026.URL
+     https://arxiv.org/abs/2608.09853.
+
+[13] PhysicalIntelligence,AliAmin,RaichelleAniceto,AshwinBalakrishna,KevinBlack,KenConley,
+     GraceConnors,JamesDarpinian,KaranDhabalia,JaredDiCarlo,DannyDriess,MichaelEqui,
+     AdnanEsmail,YunhaoFang,ChelseaFinn,CatherineGlossop,ThomasGodden,IvanGoryachev,
+     LachyGroom,HunterHancock,KarolHausman,GashonHussein,BrianIchter,SzymonJakubczak,
+
+
+
+
+                                                                                                         14
+
+===== PDF PAGE 15 =====
+                      SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+     RowanJen,TimJones,BenKatz,LiyimingKe,ChandraKuchi,MarindaLamb,DevinLeBlanc,
+     SergeyLevine,AdrianLi-Bell,YaoLu,VishnuMano,MohithMothukuri,SurajNair,KarlPertsch,
+     AllenZ.Ren,CharviSharma,LucyXiaoyangShi,LauraSmith,JostTobiasSpringenberg,Kyle
+     Stachowicz,WillStoeckle,AlexSwerdlow,JamesTanner,MarcelTorne,QuanVuong,AnnaWalling,
+     HaohuanWang,BlakeWilliams,SukwonYoo,LiliYu,UryZhilinsky,andZhiyuanZhou. 𝜋*0.6 :avla
+     thatlearnsfromexperience,2025.URLhttps://arxiv.org/abs/2511.14759.
+
+[14] Physical Intelligence, Kevin Black, Noah Brown, James Darpinian, Karan Dhabalia, Danny
+     Driess, AdnanEsmail, MichaelEqui, ChelseaFinn, NiccoloFusai, ManuelY.Galliker, Dibya
+     Ghosh,LachyGroom,KarolHausman,BrianIchter,SzymonJakubczak,TimJones,Liyiming
+     Ke,DevinLeBlanc,SergeyLevine,AdrianLi-Bell,MohithMothukuri,SurajNair,KarlPertsch,
+     Allen Z. Ren, Lucy Xiaoyang Shi, Laura Smith, Jost Tobias Springenberg, Kyle Stachowicz,
+     JamesTanner, QuanVuong, HomerWalke, AnnaWalling, HaohuanWang, LiliYu, andUry
+     Zhilinsky.  𝜋0.5 : avision-language-actionmodelwithopen-worldgeneralization,2025. URL
+     https://arxiv.org/abs/2504.16054.
+
+[15] MooJinKim,KarlPertsch,SiddharthKaramcheti,TedXiao,AshwinBalakrishna,SurajNair,
+     RafaelRafailov,EthanPFoster,PannagRSanketi,QuanVuong,etal.Openvla:Anopen-source
+     vision-language-actionmodel.In8thAnnualConferenceonRobotLearning,2024.
+
+[16] MooJinKim,YihuaiGao,Tsung-YiLin,Yen-ChenLin,YunhaoGe,GraceLam,PercyLiang,Shuran
+     Song,Ming-YuLiu,ChelseaFinn,andJinweiGu. Cosmospolicy: Fine-tuningvideomodels
+     forvisuomotorcontrolandplanning. InTheFourteenthInternationalConferenceonLearning
+     Representations,2026.URLhttps://openreview.net/forum?id=wPEIStHxYH.
+
+[17] AviralKumar,JoeyHong,AnikaitSingh,andSergeyLevine.Shouldirunofflinereinforcement
+     learningorbehavioralcloning?InInternationalconferenceonlearningrepresentations,2022.
+
+[18] AviralKumar,AnikaitSingh,FrederikEbert,MitsuhikoNakamoto,YanlaiYang,ChelseaFinn,and
+     SergeyLevine.Pre-trainingforrobots:Offlinerlenableslearningnewtasksfromahandfuloftrials.
+     arXivpreprintarXiv:2210.05178,2022.
+
+[19] TonyLee,AndrewWagenmaker,KarlPertsch,PercyLiang,SergeyLevine,andChelseaFinn.
+     Roboreward:General-purposevision-languagerewardmodelsforrobotics,2026. URL https:
+     //arxiv.org/abs/2601.00675.
+
+[20] QiyangLi,ZhiyuanZhou,andSergeyLevine.Reinforcementlearningwithactionchunking.In
+     AdvancesinNeuralInformationProcessingSystems,2025.URL        https://arxiv.org/abs/2507.
+     07969.
+
+[21] ShuangLi,YihuaiGao,DorsaSadigh,andShuranSong.Unifiedvideoactionmodel,2025.URL
+     https://arxiv.org/abs/2503.00200.
+
+[22] AnthonyLiang,YigitKorkmaz,JiahuiZhang,MinyoungHwang,AbrarAnwar,SidhantKaushik,
+     AdityaShah,AlexS.Huang,LukeZettlemoyer,DieterFox,YuXiang,AnqiLi,AndreeaBobu,
+     AbhishekGupta,StephenTu,ErdemBiyik,andJesseZhang.Robometer:Scalinggeneral-purpose
+     roboticrewardmodelsviatrajectorycomparisons.InRobotics:ScienceandSystems,2026.URL
+     https://arxiv.org/abs/2603.02115.
+
+
+
+
+
+                                                                                                         15
+
+===== PDF PAGE 16 =====
+                      SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+[23] YechengJasonMa,ShagunSodhani,DineshJayaraman,OsbertBastani,VikashKumar,andAmy
+     Zhang.Vip:Towardsuniversalvisualrewardandrepresentationviavalue-implicitpre-training.In
+     TheEleventhInternationalConferenceonLearningRepresentations,2023.
+
+[24] MaxSobolMark,TianGao,GeorgiaGabrielaSampaio,MohanKumarSrirama,ArchitSharma,
+     ChelseaFinn,andAviralKumar.Policy-agnosticrl:Offlinerlandonlinerlfine-tuningofanyclass
+     andbackbone.InICLR2025WorkshoponFoundationModelsintheWild,2025.
+
+[25] OfirNachum,ShixiangShaneGu,HonglakLee,andSergeyLevine. Data-efficienthierarchical
+     reinforcementlearning.Advancesinneuralinformationprocessingsystems,31,2018.
+
+[26] MitsuhikoNakamoto,OierMees,AviralKumar,andSergeyLevine. Steeringyourgeneralists:
+     Improvingroboticfoundationmodelsviavalueguidance.InConferenceonRobotLearning,pages
+     4996–5013.PMLR,2025.
+
+[27]AbbyO’Neill,AbdulRehman,AbhiramMaddukuri,AbhishekGupta,AbhishekPadalkar,Abraham
+     Lee,AcornPooley,AgrimGupta,AjayMandlekar,AjinkyaJain,etal.Openx-embodiment:Robotic
+     learningdatasetsandrt-xmodels:Openx-embodimentcollaboration0.In2024IEEEInternational
+     ConferenceonRoboticsandAutomation(ICRA),pages6892–6903.IEEE,2024.
+
+[28] SeohongPark,KevinFrans,DeepinderMann,BenjaminEysenbach,AviralKumar,andSergey
+     Levine.Horizonreductionmakesrlscalable.AdvancesinNeuralInformationProcessingSystems,38:
+     8350–8389,2025.
+
+[29] StéphaneRossandDrewBagnell. Efficientreductionsforimitationlearning. InProceedingsof
+     thethirteenthinternationalconferenceonartificialintelligenceandstatistics,pages661–668.JMLR
+     WorkshopandConferenceProceedings,2010.
+
+[30] JostTobiasSpringenberg,AbbasAbdolmaleki,JingweiZhang,OliverGroth,MichaelBloesch,
+     ThomasLampe,PhilemonBrakel,SarahMariaElisabethBechtle,StevenKapturowski,Roland
+     Hafner,etal.Offlineactor-criticreinforcementlearningscalestolargemodels.InInternational
+     ConferenceonMachineLearning,pages46323–46350.PMLR,2024.
+
+[31] MartinStolleandDoinaPrecup. Learningoptionsinreinforcementlearning. InInternational
+     Symposiumonabstraction,reformulation,andapproximation,pages212–223.Springer,2002.
+
+[32] YiWang,XinchenLi,PengweiXie,PuYang,BuqingNie,YunuoCai,QinglinZhang,ChendiQu,
+     JeffreyWu,JianhengSong,XinlinRen,JingshunHuang,MingjiePan,SiyuanFeng,ZhiChen,and
+     JianlanLuo. Learningwhiledeploying:Fleet-scalereinforcementlearningforgeneralistrobot
+     policies,2026.URLhttps://arxiv.org/abs/2605.00416.
+
+[33] ShihanWu,XuechengLiu,ShaoxuanXie,PengweiWang,XinghangLi,BowenYang,ZheLi,KaiZhu,
+     HongyuWu,YihengLiu,ZhaoyeLong,RuntianXu,YueWang,ChongLiu,DihanWang,Ziqiang
+     Ni,XiangYang,YouLiu,RuoxuanFeng,LeiZhang,DenghangHuang,ChenghaoJin,AnlanYin,
+     XinlongWang,ZhenguoSun,JunkaiZhao,MengfeiDu,MingyuCao,XianshengChen,Hongyang
+     Cheng,XiaojieZhang,YankaiFu,NingChen,ChengChi,SixiangChen,HuaihaiLyu,Xiaoshuai
+     Hao,YequanWang,BoLei,DongLiu,XiYang,YanceJiao,TengfeiPan,YunyanZhang,Songjing
+     Wang,ZiqianZhang,XuLiu,JiZhang,CaoweiMeng,ZhizhengZhang,JiyangGao,SongWang,
+     XiaokunLeng,ZhiqiangXie,ZhenzhenZhou,PengHuang,WuYang,YandongGuo,YichaoZhu,
+
+
+
+
+                                                                                                          16
+
+===== PDF PAGE 17 =====
+                      SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+     SuibingZheng,HaoCheng,XinminDing,YangYue,HuanqianWang,ChiChen,JingruiPang,
+     YuXiQian,HaoranGeng,LianliGao,HaiyuanLi,BinFang,GaoHuang,YaodongYang,HaoDong,
+     HeWang,HangZhao,YadongMu,DiHu,HaoZhao,TiejunHuang,ShanghangZhang,YonghuaLin,
+     ZhongyuanWang,andGuocaiYao.Robocoin:Anopen-sourcedbimanualroboticdatacollection
+     forintegratedmanipulation,2026.URLhttps://arxiv.org/abs/2511.17441.
+
+[34] JingyunYang,MaxSobolMark,BrandonVu,ArchitSharma,JeannetteBohg,andChelseaFinn.
+     Robotfine-tuningmadeeasy:Pre-trainingrewardsandpoliciesforautonomousreal-worldrein-
+     forcementlearning. In2024IEEEInternationalConferenceonRoboticsandAutomation(ICRA),
+     pages4804–4811.IEEE,2024.
+
+[35] TianyuanYuan,ZibinDong,YichengLiu,andHangZhao.Fast-WAM:Doworldactionmodelsneed
+     test-timefutureimagination?,2026.URLhttps://arxiv.org/abs/2603.16666.
+
+[36] ZichenZhang,YunshuangLi,OsbertBastani,AbhishekGupta,DineshJayaraman,YechengJason
+     Ma,andLucaWeihs.Universalvisualdecomposer:Long-horizonmanipulationmadeeasy.In2024
+     IEEEInternationalConferenceonRoboticsandAutomation(ICRA),pages6973–6980.IEEE,2024.
+
+[37] TonyZ.Zhao,VikashKumar,SergeyLevine,andChelseaFinn.Learningfine-grainedbimanual
+     manipulationwithlow-costhardware,2023.URLhttps://arxiv.org/abs/2304.13705.
+
+[38] BriannaZitkovich,TianheYu,SichunXu,PengXu,TedXiao,FeiXia,JialinWu,PaulWohlhart,
+     StefanWelker,AyzaanWahid,etal.Rt-2:Vision-language-actionmodelstransferwebknowledge
+     toroboticcontrol.InConferenceonRobotLearning,pages2165–2183.PMLR,2023.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                                         17
+
+===== PDF PAGE 18 =====
+                       SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+A.Appendices
+
+A.1.AdditionalImplementationDetails
+
+A.1.1.Action Space and Normalization
+
+Value-functionpretrainingandfinetuninguseashared14-dimensionalbimanualend-effector(EEF)action
+space.ThebasepoliciesusethesamerepresentationexceptonLEGO-disassembly(YAMplatform),
+wherethepolicyoperatesinjointspace.Foreachofthetwoarms,anEEFactioncontainstranslational
+deltas(∆𝑥,∆𝑦,∆𝑧),roll–pitch–yaworientationdeltas,andagrippercommand,givingthelayout
+                    [︀∆𝑥,∆𝑦,∆𝑧⏟   ,∆𝜑,∆𝜃,∆𝜓⏟      , 𝑔left,∆𝑥,∆𝑦,∆𝑧⏟   ,∆𝜑,∆𝜃,∆𝜓⏟     , 𝑔right]︀.
+                            ⏞              ⏞                    ⏞             ⏞
+                         leftpos        leftrot             rightpos       rightrot
+Weusethechunk-wisedeltaparameterizationofFengetal.[10]   :everyactioninachunkisexpressed
+relativetothecurrentstateratherthanrecursivelyrelativetothepreviouspredictedaction,with
+orientationdeltascomposedasrelativerotationsontherpyslots.Deltasareappliedtoallnon-gripper
+dimensions;thetwogripperchannelsareabsolute.Theproprioceptivestate s𝑝𝑡usesthesame 14-DEEF
+layout.
+ForLEGO-disassembly,demonstrationsarecollectedusingabimanualYAMstationandrecordedassix
+joint-angletargetsandagrippercommandperarm,matchingthejoint-positioninterfaceusedbyour
+teleoperationstack.Thebasepolicyistrainedtopredictjoint-angledeltasrelativetothecurrentjoint
+configuration,withabsolutegrippercommands.ToretaintheEEFrepresentationusedduringSeeQ
+pretraining,weapplyacomputationallyinexpensiveforward-kinematics(FK)transformtotherecorded
+jointtargetsandcurrentjointconfiguration,thenexpresstheresultingtargetposesasEEFdeltasrelative
+tothecurrentposeforcritictraining.Atinference,thesameconversionmapseachjoint-spacepolicy
+candidateintoEEFspaceforcriticscoring;therobotexecutestheselectedcandidateinjointspace.
+Bothstateandactionchunksarenormalizedwithquantilenormalization:eachdimensionismappedvia
+its1st/99thpercentiles, ˜𝑥= 2       𝑥−𝑞      01𝑞99−𝑞   01−1 ,andthenclippedto[−1.25,1.25]        .Thesamenormalize-then-clip
+schemeisappliedtostates,actionchunksandtheactioncandidatesusedintheTDbackup.Quantile
+normalizationandclippingarecommontovalue-functionpretraining,finetuning,andbase-policytraining,
+withstatisticscomputedintherepresentationusedbyeachmodel.ForLEGO-disassembly,weundothe
+policy’snormalizationandrecoverabsolutejointtargetsbeforeapplyingFK;theresultingEEFdeltasare
+thennormalizedandclippedusingthecritic’sstatisticsbeforescoring.
+
+A.1.2.Handling Mixed Control Frequencies in the RoboCOIN Dataset
+
+Ourpretrainingdataset,RoboCOIN,aggregatesdemonstrationscollectedattwodifferentcontrolrates:
+partofthedataisrecordedat 30fpsandpartat 50fps.Ratherthanresamplingthetrajectories,the
+dataloaderplacesbothratesonacommonwall-clocktimeline,sothatasinglediscountfactor,asingle
+TDhorizon,andasingleaction-chunklengthallcorrespondtothesamereal-timedurationregardlessof
+thesourcerate.Ineffect,theper-framediscountisappliedperunitoftimeratherthanperframe,and
+the𝐻-steplookaheadusedtoformthebootstraptargetisexpressedasafixedtimewindow(e.g.1s)
+thatspansproportionallymoreframesinthe50fpsdatathaninthe30fpsdata.
+Thisratenormalizationiswhatkeepsthevaluetargetsconsistentacrossthetwosources.TheMCreturn
+totheendoftheactivesubtask,the𝐻-stepreward,andtheterminationflagareallcomputedonthis
+
+
+
+                                                                                                                 18
+
+===== PDF PAGE 19 =====
+                         SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+Algorithm1TrainingSeeQ
+Require: subtask-annotateddataset𝒟;basepolicy𝜋base;discount𝛾;learningrate𝜂;targetEMArate𝜏;
+    chunkduration𝑇(wall-clocktimespannedbyoneactionchunk);actionhorizon𝐻= round(𝑓                 fps𝑇)
+    (chunklengthattherecordingframerate);referencecontrolrate 𝑐= 150 Hz(AppendixA.1.2);
+    subtask-lossweight𝜆          subtask = 0.1;backupwidth𝑁= 8
+ 1:Initialize𝜃fromPaliGemmaforpretraining,orfrompretrainedSeeQforfinetuning
+ 2:Initializetargetparameters   ¯𝜃←𝜃
+ 3:foreachtrainingstepdo
+ 4: Sampleaminibatchℬofannotatedtransitions(s                               𝑡,a 𝑡:𝑡+𝐻−1         ,𝑟˜𝑙𝑡,s 𝑡+𝐻   ,𝑙,˜𝑙𝑡,˜𝑙𝑡+𝐻   )
+
+ 5: Foreachtransition,retrieve𝑁cachedchunksa                       (𝑖)𝑡+𝐻:𝑡+2𝐻−1            ∼𝜋  base(·|s  𝑡+𝐻   ,𝑙),𝑖= 1,...,𝑁
+ 6:  a  ′𝑡+𝐻:𝑡+2𝐻−1            ←argmax    a∈{a        (𝑖) }𝑁𝑖=1  𝑄¯𝜃(s 𝑡+𝐻   ,a,𝑙,   ˜𝑙𝑡+𝐻   )
+ 7:  𝑦   𝑡←𝑟    ˜𝑙𝑡(s 𝑡)+𝛾   𝑐𝑇 (1−𝐼       𝑡)𝑄  ¯𝜃(s 𝑡+𝐻   ,a′𝑡+𝐻:𝑡+2𝐻−1              ,𝑙,˜𝑙𝑡+𝐻   ){𝐼   𝑡:subtaskboundaryin𝑡:𝑡+𝐻−1}
+ 8:  ℒ   TD←E   ℬ[︀(︀𝑄𝜃(s 𝑡,a 𝑡:𝑡+𝐻−1         ,𝑙,˜𝑙𝑡)−sg(𝑦      𝑡))︀2]︀{sg:stop-gradient}
+
+ 9:   Computeℒsubtaskbyteacherforcing ˜𝑙𝑡(Eq.4),averagingovertokenswithineachexampleand
+       thenoverℬ
+10:ℒ←ℒ     TD+𝜆   subtaskℒsubtask
+11:Update𝜃withAdamWusing∇                            𝜃ℒandlearningrate𝜂
+12:     ¯𝜃←(1−𝜏)             ¯𝜃+𝜏𝜃
+13:endfor
+
+
+normalizedtimeline:thesubtask-completionrewardfires,andthetransitionismarkedterminal,when
+theactivesubtaskendswithintheTDwindow,withtherewarddiscountedtothesubtaskboundary;
+otherwisetherewardiszeroandthevaluebootstrapsfromthenextstateusingadiscountmatchedto
+thesametimewindow.Becauseafixed-lengthactionchunkcoversmorewall-clocktimeatalowerframe
+rate,the 30fpstrajectoriesadditionallyuseonlytheleadingportionofeachchunk(thetrailingslotsare
+masked),sotheeffectiveactionhorizonagainmatchesacrossthetworates.
+
+A.1.3.Training and Inference Algorithm Details
+
+Algorithm1summarizestheSeeQtrainingprocedureusedforbothpretrainingandfinetuning,following
+Section3.Unliketheper-recorded-stepdiscountinthemaintext,thealgorithm’s  𝛾isdefinedatthe
+referencerate𝑐= 150 Hz.Atrecordingrate𝑓,themain-textdiscountthereforecorrespondsto𝛾𝑐/𝑓here,
+anda𝑇-secondbackupuses𝛾𝑐𝑇.Themodelpredictstheactivesubtaskautoregressivelyfromthevisual
+observationandtaskinstruction,thenevaluatestheactionchunkconditionedonthatsubtask.During
+training,ground-truthsubtasktokensprovideteacher-forcedsupervisionforthenext-tokenlossand
+remainvisibletotheactiontokensandthevaluetoken.Causalattentionwithinthesubtasksequence
+ensuresthateachtokenispredictedfromtheobservation,taskinstruction,andprecedingsubtasktokens.
+TherewardsanddiscountsintheTDtargetsfollowthecontrol-ratenormalizationinAppendixA.1.2.
+Inthealgorithm,𝑟˜𝑙𝑡(s 𝑡)denotesthediscountedsubtask-completionrewardwithintheTDwindow,and
+bootstrappingstopswhentheactivesubtaskterminateswithinthatwindow.BothcurrentandtargetQ-
+valuesareconditionedonthecorrespondingground-truthsubtaskduringtraining.Base-policycandidates
+fortheTDbackupsaresampledandcachedoffline.
+Atinference,given (s 𝑡,𝑙),SeeQfirstautoregressivelydecodestheactivesubtask    ˆ𝑙𝑡. Thebasepolicy
+
+
+
+
+                                                                                                                        19
+
+===== PDF PAGE 20 =====
+                        SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Figure6:Q-valuesrelativetorecordedreturnsduringRoboCOINpretraining.Gray:batch-mean                                𝑄−MC   ;red:EMAwitha
+1,000 -stephalf-life;shading:±1  standarddeviationoftheexponentiallyweightedprediction-minus-returndifferences.(a)SeeQ
+withsubtaskreturnsshowsanear-zerogapafterinitialunderestimation.(b)Task-levelTD-BoNpersistentlyunderestimates
+taskreturns.
+
+
+proposes𝑁= 8  actionchunks,andthecriticscoreseachcandidateas𝑄𝜃(s 𝑡,a (𝑖)  ,𝑙,ˆ𝑙𝑡).Therobotexecutes
+thehighest-scoringcandidate,usingthepredictedsubtaskinplaceoftheground-truthannotationsupplied
+duringtraining.Noexternalsubtaskannotationsormanualsubtaskswitchingarerequiredatinference.
+Valueoverestimation.WemonitorthedifferencebetweenpredictedQ-valuesfordatasetactionchunks
+andtheirrecordedMCreturnsduringRoboCOINpretraining,usingsubtaskreturnsforSeeQandtask
+returnsfortask-levelTD-BoN.Theexpected 𝑄−MC    gapupper-boundsmeansignedoverestimation
+relativetotheoptimalvalueforthecorrespondingreward:anoptimalcontinuationachievesatleast
+theexpectedreturnoftherecordedbehavior.Apositivegapcanthereforereflectbothestimationerror
+andimprovementovertherecordedcontinuation.Thisinterpretationappliesinexpectationondataset
+actions.Figure6(a)showsthisgapforSeeQoverthefullpretrainingrun.
+
+A.1.4.SeeQArchitecture
+
+Figure2summarizesthePaliGemma-basedarchitectureofSeeQ.SigLIPencodesthecameraimagesinto
+patchtokens;Gemmaprocessesthesewithtaskandsubtasktext,linearlyprojectedactiontokens,anda
+learnedvaluetokenattheendofthesequence.Imageandtasktokensattendbidirectionally.Subtask
+tokensuseacausalmask:theyattendtotheimages,taskinstruction,andprecedingsubtasktext,butnot
+tolateractionsorthevaluetoken.Actiontokensattendbidirectionallywithinthecandidatechunkand
+canattendtoallprecedingimageandlanguagetokens,includingthesubtask.
+Thefinalvaluetokenattendstoallvalidprecedingtokens,combiningtheobservedstate,language
+context,andcandidateactions;alinearreadoutmapsitsfinalrepresentationtoascalarQ-value.Earlier
+tokenscannotattendtothevaluetoken.Paddingandunusedactionpositionsaremasked.Wedonot
+useproprioceptivestateasaninputtoanyofthevaluefunctionstrained.Duringtraining,themodel
+receivesground-truthsubtasktokens;atinference,itfirstdecodesthesubtaskandthenscorescandidate
+actionchunks.
+
+
+
+
+                                                                                                                  20
+
+===== PDF PAGE 21 =====
+                       SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+A.1.5.Evaluation Protocol
+
+Foreachofthefourtasks,weevaluatethemodelsbeingcomparedover 24trials. Randomizationis
+consistentacrossmodels: trial 𝑖usesthesamephysicalsetupandtaskinstructionforeverymodel
+evaluatedonthattask. Figure3illustratesthefourtasksusingtop-camerasnapshotsfromdataset
+demonstrations.Inallevaluations,eachactionchunkspans 1s,andactionsarereplannedevery 0.5  s.
+Forevaluationsthatinfertheactivesubtaskandconditionvaluepredictionsonit,thesubtaskisdecoded
+everyfourreplanningcalls(2s).
+
+1. shirt-hang.Werandomizetheshirt’spositionandtiltacrosstrials.Thehanger’spositionalsovaries,
+   andtherobotmustinsertthehangerintobothsleevesoftheshirtandhangitontherod.
+2. lid-sealing.Werandomizethepositionsofthecontainerandthelidonthedishrack.Therobotmust
+   pickupthelidandalignitwiththecontainer.Successfulsealingrequiresclosingallfourlatching
+   flaps.
+3. grocery-packing.Eachtrialusestwoofthreeboxtypes,witheighttrialsforeachofthethreepossible
+   pairs.Eachtrialhasadifferentlanguageinstructionspecifyingthesetofobjectstopack.Theexact
+   objectsetshereareabsentfromthetrainingdistribution,testinggeneralizationtonewpacking
+   requests.
+4. LEGO-disassembly.Theassembledblockshavethesameinitialshapeandorientationasintraining.
+   Werandomizethelanguageinstructionspecifyingthemappingfromblockcolorstotraycolors.The
+   robotmustdisassembletheblocksandplacetheminthetraysaccordingtothismapping.
+
+
+A.2.AdditionalExperimentalResults
+
+A.2.1.Subtask Prediction and Value Conditioning
+
+TheablationinSection4.4separatesthebenefitoftheauxiliarynext-tokenprediction(NTP)lossfrom
+thatofexplicitlyconditioningvaluesonthedecodedsubtask.Skippingsubtaskdecodingisanappealing
+waytoreduceinferencelatency:jointtrainingmightallowlatentactivationstocarrytherelevantsubtask
+informationimplicitly.Asimilarmotivationappearsinvideo–actionmodelssuchasUVAandFast-WAM,
+whichretainvideosupervisionwhilebypassingexplicitvideogenerationataction-inferencetime[21,35].
+WecompareSeeQwiththevariantthatretainstheauxiliaryNTPlossbutdoesnotconditionitsvaluehead
+onsubtasktokens.Bothusesubtask-levelTD-BoNandthesameNTPweightof0.1 ,andarefinetunedon
+shirt-hangwiththesamelearning-rateschedule,startingfromtheircorrespondingRoboCOIN-pretrained
+checkpoints.
+Figure7evaluatesbothcriticsonthesameheld-outshirt-hangtrajectory,usingthesamecheckpointsas
+inourevaluations.Wealsodecodetheablation’ssubtaskpredictionforthisdiagnostic,withoutsupplying
+ittothevaluehead.Althoughtheoverallvaluecurvesaresimilar,theirbehaviornearsubtaskchanges
+differs.ForSeeQ,thelargestone-framedropcoincideswiththepredictedsubtaskswitchinallfive
+displayedtransitions,andbothfallthresholdsarecrossedinthatframe.Withoutconditioning,thedrops
+span 4–24framesandcanbeginbeforeorfinishaftertheswitch.Theseresultssuggestthat,without
+explicitsubtaskconditioning,themodellearnstwohighlyaccuratebutlargelyindependentpredictions.
+Thelagsbetweensubtaskswitchesandvalueresetsindicatethatthesepredictionslackthedesired
+coupling.InSeeQ,explicitconditioningtiesthevalueresettoachangeinthemodel’sinferredsubtask.
+
+
+
+
+
+                                                                                                              21
+
+===== PDF PAGE 22 =====
+                         SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Figure7:Subtaskconditioningalignsvalueresetswithpredictedsubtaskchanges.Bothcriticsevaluaterecordeddataset
+actionchunks.Top:predictedvaluesalongaheld-outshirt-hangtrajectory.Bottom:enlargedviewsofthefiveshadedregions;
+coloreddashedlinesmarkeachcritic’spredictedswitchnearestthepanelcenter.Fallspancountsframesbetweenthefirst
+5%and95%ofthelocalpeak-to-troughdrop,usingthemaximumvalueinthe20framesbeforethatcritic’sswitchandthe
+minimumfromtheswitchthrough 20framesafterit.Adropcrossingboththresholdsinoneframehasspan 0.Paneltitles
+reportSeeQversusnoconditioning.
+
+
+A.2.2.Value Predictions across Learning Objectives
+
+TheobjectivesinSection4.2differbothintheirbackupandinthehorizonoverwhichrewardmust
+propagate.Figure6(b)showspersistentunderestimationandabroaddistributionof            𝑄−MC   differences
+fortask-levelTD-BoNduringRoboCOINpretraining.Oneplausiblesourceofthisdispersionisvariation
+intaskhorizon:withsparseterminalrewards,TDestimatescancollapsetowardzeroonverylongtasks
+whileremainingusefulonshortertasks.
+Figure8comparessnapshot-and-valuestripsonshirt-hangandgrocery-packingtrajectoriestoqualita-
+tivelyassessthegeneralizationofthelearnedvaluefunctions.
+Figure9comparesSeeQwiththeno-pretrainingandtask-specificResNet-50baselinesfromSection4.3
+onaheld-outshirt-hangtrajectory.
+
+
+A.3.Hyperparameters
+
+Sharedcriticsettings.ExceptfortheResNet-50ablation,allcriticsuseaPaliGemmabackbonewith
+224×224     imagesfromthreecamerasandfloat32precision.CriticsuseAdamWwithweightdecay10−6 ,
+𝛽1 = 0.9 ,𝛽2 = 0.95 ,𝜖= 10 −8 ,andgradient-normclippingat1.TDcriticsuseatarget-networkEMArate
+
+
+
+                                                                                                                       22
+
+===== PDF PAGE 23 =====
+                            SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Figure8:ComparisonofthevaluefunctionsinSection4.2.Allcriticsevaluaterecordeddatasetactionchunks.(a)Inthis
+held-outepisode,theNesquikcontainermustbereorientedinframe2becausethesodacanobstructsit,causingSeeQ’svalue
+todrop.Inthefinalframe,MCpredictionsarenoisydespitesmoothprogress.(b)Inthisheld-outepisode,thevaluejumpsin
+frame1asthegripperreorientstograspthehangercorrectly.Inframe4,theleftgripperunintentionallyreleasesthecollar,
+causingthevaluetodrop.Frame5againshowsnoisyMCpredictions.
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                                                                        23
+
+===== PDF PAGE 24 =====
+                        SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Figure9:ComparisonofthevaluefunctionsinSection4.3onaheld-outepisode.Allcriticsevaluaterecordeddataset
+actionchunks.Inframe3(red),therightgripperreleasesthecollar,causingthevaluetodrop.TheResNet-50valuepeaks
+about0.7  sbeforethisrelease,sotheevaluatedactionchunkincludesthefailure;thisindicatesanincorrectvalueestimate,
+unliketheVLMcriticsinthiscase.SeeQgenerallyproducessmootherpredictionsthanSeeQwithoutrobotpretrainingand
+thetask-specificResNet-50critic,indicatingbettergeneralization.
+
+
+of𝜏= 0.005  .WeusetheactionrepresentationandquantilenormalizationdescribedinAppendixA.1.1,
+withactionchunksoflength 50forRoboCOINpretrainingand 60fordownstreamtraining.RoboCOIN
+criticpretrainingusesbatchsize256;alldownstreamcritictrainingusesbatchsize128.
+Basepolicies.Foreachdownstreamtask,wefinetune     𝜋0.5  fromitsreleasedbasecheckpoint.Thesame
+fixedtask-specificpolicysuppliescandidatesforSeeQandallcriticablations,andisevaluateddirectly
+astheBCbaseline.PoliciesuseAdamandthesameoptimizercoefficientsandclippingthresholdas
+thecritics.Theircosinelearning-ratescheduleshavepeak 5×10    −5 , 1000warmupsteps,andendpoint
+5×10    −6 .Table5distinguishesthenumberoftrainingstepsusedfortheselectedpolicyfromthefullLR
+schedulelength.Thegrocery-packingandLEGO-disassemblypoliciesconditiononmanuallyadvanced
+subtaskprompts;thisisapropertyofthebasepolicy,separatefromthecritic’sownsubtaskprediction.
+
+Table5:Downstreambase-policyhyperparameters.Trainingstepsrefertothepolicycheckpointusedinevaluation;LR
+decaylengthreferstothefullconfiguredcosineschedule.
+
+                    Task               Trainingsteps  LRdecaysteps  Batchsize
+                    shirt-hang      60k            200k          128
+                    lid-sealing            40k             60k           256
+                    grocery-packing70k             70k           256
+                    LEGO-disassembly      20k             20k           256
+
+Theseparate𝜋0.5  policyusedtogeneratecandidateactionsforRoboCOINcriticpretrainingistrained
+for 230kstepswithbatchsize 256.Itslearningratewarmsupfor 1000stepsto 10−5  andthenremains
+constant.
+Criticpretraining.AllPaliGemmacriticsinTable6arepretrainedonthesame                         131RoboCOINtask
+datasetsfor 230ksteps,usingacosinelearning-rateschedulewithpeak 10−5 , 1000warmupsteps,and
+endpoint10−6 .Theauxiliarynext-tokenprediction(NTP)losshasweight0.1  wheneversubtaskprediction
+isenabled,and0otherwise.TD-BoNuses8policycandidatesforitspretrainingbackup.
+
+
+
+                                                                                                                      24
+
+===== PDF PAGE 25 =====
+                                     SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+             Table6:Criticpretrainingvariants.Allrowsuse            230kpretrainingstepsandthesharedscheduleabove.Conditioningrefers
+             tothecritic’svalueprediction,independentlyofthebase-policyprompt.
+
+
+
+
+
+
+
+
+
+
+
+
+
+             Downstreamcriticfinetuning.Eachpretrainedcriticstartsfromits               230kcheckpoint. Finetuning
+             usesacosineLRfrom 5×10    −6  to 5×10    −7  over 20ksteps,withoutwarmup.Table7liststheselected
+             checkpoints: 250kcorrespondsto 20kfinetuningsteps,while240kcorrespondsto 10kfinetuningsteps
+             withinthesame 20kLRschedule. Fortheshirt-hangvariantwithNTPbutnosubtaskconditioning,
+             weselectthe 240kcheckpointbecauseitperformedbetterthanthe 250kcheckpoint.Thisdiffersfrom
+             theevaluationprotocolintheremainingexperiments,wherewedonotperformcheckpointselection.
+             Theresultingsuccessratecanthereforebeviewedasafavorableupperboundforthisablation;the
+             conclusionthatexplicitsubtaskconditioningimprovesperformancestillholds.Thisvaluefunctionis
+             usedforpolicy-steeringcomparisonsonlyinSection4.4.ForSeeQonLEGO-disassembly,weusethe
+             240kcheckpointbecausethistaskhasamuchsmallerdataset.
+
+             Table7:Downstreamcriticcheckpoints.Allrowsinitializefromthecorresponding           230kpretrainedcriticandusea20kLR
+             decayschedule.
+
+
+
+
+
+
+
+
+
+
+
+
+             Criticswithoutrobotpretraining.Thetwotask-specificshirt-hangablationsaretraineddirectlyfor
+             20kstepsandevaluatedatcheckpoint 20k.SeeQwithoutrobotpretraininginitializesfromPaliGemma
+             andusesacosineLRfrom5×10    −6 to5×10    −7 over20kstepswith1000warmupsteps.TheResNet-50+
+             MLPcriticinitializesitsimageencoderfromImageNetweightsandusesacosineLRfrom 10−5  to 10−6
+             over 20kstepswith 1000warmupsteps.Bothusethesubtask-levelTD-BoNobjectivewith𝛾= 0.999  , 8
+             backupcandidates,andsubtask-predictionlossweight 0.1 ;theResNetcriticpredictsthesubtaskasa
+             categoricallabel.
+
+
+             A.4.RoboCOINPretrainingDataset
+
+             Weconstructourdiversepretrainingdatasetfromthebimanual-embodimentsubsetofRoboCOIN[33],
+             includinghumanoidrobotdata.Thecombinedtrainingandvalidationsplitscontain 131taskdatasets,
+
+
+Critic                       Returnscope𝛾   NTPweight  Subtaskconditioning                                                      25
+Critic                    Downstreamtask                   Finetuningsteps Checkpointstep
+SeeQ                  shirt-hangSeeQ(TD-BoN)               Subtask         0.999       0.1                Yes,lid-sealing,grocery-packing20k            250k
+SeeQ                  LEGO-disassembly                        10k            240k
+SARSA                        Subtask         0.999       0.1                Yes
+Task-levelMC           shirt-hang,grocery-packing   20k            250k
+MC                            Task           0.9995       0                 No
+Task-levelTD-BoN      shirt-hang,grocery-packing   20k            250k
+TD-BoN                       Task           0.9995       0                 No
+Subtask-levelSARSA       shirt-hang,grocery-packing   20k            250k
+NTP,noconditioning          Subtask         0.999       0.1                No
+NTP,noconditioning     shirt-hang                         10k            240k
+NeitherNTPnorconditioningshirt-hang                         20k            250k
+NeitherNTPnorconditioning  Subtask         0.999        0                 No
+
+===== PDF PAGE 26 =====
+                        SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+40,054   episodes,and31,337,006       stepsacrossthreeembodiments:AgilexCobotMagic,AgilexSplitALOHA,
+andGalaxeaR1Lite. Thisisthefilteredsetavailablewhenweconstructedthedataset;subsequent
+RoboCOINreleaseshaveaddedmoredata. Table8liststhetaskdatasetsincludedinthissnapshot.
+Figure10showsthedistributionofsubtaskdurationsinRoboCOIN,inseconds.Tomatchthetemporal
+scaleofpretraining,wedefinesubtasksinthetargettaskswithaveragedurationsof≈5–25seconds.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Figure10:HistogramofRoboCOINsubtaskdurationsinseconds.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                                                   26
+
+===== PDF PAGE 27 =====
+                         SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+Table8:The    131RoboCOINtaskdatasetsusedforpretraining.Taskidentifiersaregroupedbyembodiment,withthe
+embodimentprefixomittedandunderscoresrenderedashyphens.Releasedspellingsandvariantsuffixesareretained.
+
+AgilexCobotMagic(63tasks)
+box-storage-chopsticks           cap-the-pen-a                    catch-the-ball
+classification-of-fruits-and-             classification-of-fruits-and-             classification-of-tableware
+vegetables                                vegetables-a
+clean-blackboard                clean-up-the-tableware           clear-the-desktop
+close-book                      close-button                     cube-reset
+cut-banana                      desktop-organization             drawer-storage-mineral-water
+fold-clothes                      fold-the-towel                   fold-towel-a
+food-packaging                  make-fruit-salad                 make-hamburger
+mobile-cube                     mobile-cube-blackboard          move-beverage
+move-plate                      move-the-ball                    move-the-ball-and-the-cube-
+                                                                                    block
+move-the-ball-interference        move-the-bread                  move-the-cup
+move-the-plate                   move-the-small-ball              movethe-position-of-the-
+                                                                                    bluetooth
+open-the-shoebox                place-square-pyramid            place-the-cube-block
+place-the-test-tube               plate-storage-apple              plate-storage-bread
+plate-storaje-baozi               pot-storage-steamer              pour-drink
+pour-water-a                    pour-water-bottle                prepare-breakfast
+pull-zipper                      pushing-magnet                 put-in-the-pear
+put-the-building-block-on-the-            steamer-storage-dumpling        storage-plate
+table
+take-out-a-pen-from-the-pen-              take-out-the-bread               take-the-shoes-off-the-shelf
+holder
+the-box-stores-table-tennis-balls   the-plate-holds-the-fruit          the-plate-holds-the-vegetables
+turn-off-the-desk-lamp            turn-on-the-bulb                 turn-on-the-desk-lamp
+twist-bottle-cap                  vase-storage-flower              water-bottle-storage
+
+AgilexSplitALOHA(16tasks)
+basket-storage-banana           basket-storage-bread             basket-storage-egg-yolk-pastry
+basket-storage-long-bread        basket-storage-orange            basket-storage-peach
+fold-the-pants                   plate-storage                    pour-rice
+pour-tea                        scoop-coffee-beans               stack-baskets
+stir-coffee                       wipe-table                       wipe-the-table
+zip-up-the-document-bag
+
+GalaxeaR1Lite(52tasks)
+boil-water-in-a-kettle             catch-the-water                  clean-the-floor
+clean-the-sink                   clean-toilet                      connect-the-router-cable
+cook-a-meal                     cover-the-pot-lid                 dispose-of-leftover-food
+drawer-storage-hair-dryer        fold-clothes                      garbage-disposal
+hang-clothes                     make-a-landline-call              make-breakfast
+make-tea                        make-the-bed                    open-and-close-curtains
+
+
+
+
+
+                                                                                                                          27
+
+===== PDF PAGE 28 =====
+                         SeeQ:TrainingGeneralistValueFunctionsforLong-HorizonRoboticManipulation
+
+
+ Table8(continued)
+open-and-close-microwave-oven   open-and-close-nightstand-door   open-and-close-nightstand-
+                                                                                     drawer
+open-and-close-the-freezer-door   open-the-food-pan               opening-and-closing-aalcony-
+                                                                                     sliding-doors
+pick-up-and-store-items          place-the-dress-shirt-on-the-                       plug-the-socket
+                                          hanger
+pour-water                      put-on-a-garbage-bag            put-slippers-into-floor-standing-
+                                                                                     shoe-cabinet
+put-the-pillow-on-the-bed         put-the-shoes-into-the-shoe-box   put-the-tableware-into-the-
+                                                                                     cupboard
+sliding-chair                     storage-of-toiletries              switch-labels
+switch-on-and-off-the-central-air-        tableware-arrangement           tableware-cleaning
+conditioning
+take-and-place-the-portable-              take-and-put-away-garden-stuff   take-and-put-away-garden-stuff-
+power-bank                                                                           a
+take-and-put-away-items         take-and-put-the-bowl            take-clothes-out-of-the-washing-
+                                                                                     machine
+take-or-store-plates              tea-service-table-setting          throw-out-the-trash
+tidy-up-toiletries                 wash-the-tableware              washing-board
+wipe-the-table
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                                                           28
