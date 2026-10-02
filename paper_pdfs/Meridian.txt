@@ -1,0 +1,622 @@
+                                                     Meridian: Metric-Semantic Primitive Matching for Cross-View
+                                                            Geo-Localization Beyond Urban Environments
+                                                                 Mason Peterson*,1 , Qingyuan Li*,1 , Yixuan Jia1 , Fernando Cladera2 ,
+                                                                  Carlos Nieto-Granda3 , Camillo Jose Taylor2 , Jonathan P. How1
+
+
+                                           Abstract— Successful robot automation requires accurate
+                                        global localization to support repeatability, task planning, goal
+                                        specification, and safe operation. However, reliable localization
+                                        in GNSS-denied environments remains an open problem. Over-
+                                        head aerial imagery offers a promising solution, but existing ap-
+                                        proaches primarily target structured urban environments and
+arXiv:2606.06312v1 [cs.RO] 4 Jun 2026
+
+
+
+
+                                        have been rarely demonstrated in unstructured natural terrain.
+                                        Limitations of the state-of-the-art include a reliance on models
+                                        trained for specific environments, as well as difficulty handling
+                                        repetitive geometries and featureless landscapes commonly
+                                        found in natural outdoor areas. To overcome these challenges,
+                                        we present Meridian, a method for matching high-level metric-
+                                                                                                                  Fig. 1: Our algorithm maps and matches object centroids and region
+                                        semantic primitives across aerial images and ground robot
+                                                                                                                  borders across aerial and ground views, intuitively representing
+                                        RGB-D camera data that achieves accurate global localization
+                                                                                                                  abstract elements of an environment that are key indicators for
+                                        and generalizes well across diverse environments, all without
+                                                                                                                  localization. We propose a robust data association method that
+                                        any training or algorithmic fine-tuning on area-specific data. We
+                                                                                                                  leverages semantic and geometric cues to find correct associations,
+                                        formulate novel consistency metrics to estimate a distribution
+                                                                                                                  enabling cross-view geo-localization in diverse environments.
+                                        over robot submap poses and to reject outlier hypotheses
+                                        in a robust pose graph optimization step for accurate robot
+                                        trajectory estimation. We demonstrate that our algorithm can              can be useful for multi-robot collaboration, enabling robots
+                                        localize a ground robot across a wide variety of environments,            to share maps and plans without requiring robots to ever be
+                                        including an autonomous driving dataset, a park and campus                near each other. The utility offered by cross-view localization
+                                        area, and a wilderness camp, with an average optimized                    has made it a well-studied problem; however, localization
+                                        trajectory error of 2.4 m over 19 km of ground traversal.
+                                                                                                                  in unstructured natural environments remains comparatively
+                                                                I. I NTRODUCTION                                  underexplored. Most state-of-the-art methods instead focus
+                                                                                                                  on autonomous driving applications in urban settings, where
+                                           Consistent robot localization in a global coordinate frame             roads, buildings, and other structured features provide strong
+                                        is a foundational prerequisite for downstream autonomy                    geometric cues for localization [3], [6]–[8]. Localizing from
+                                        tasks [1]. Aerial imagery acquired from satellites [2], [3] or            aerial imagery in forested or mountainous environments
+                                        drones [4] has shown significant utility for consistent pose              introduces significant challenges, including repetitive geome-
+                                        estimation. Large-scale aerial images can serve as a globally             tries and featureless landscapes, which make localization
+                                        consistent reference for a ground robot, allowing the robot               difficult. Furthermore, most current cross-view localization
+                                        to match features in its local sensor frame with features                 works rely on neural networks that have been trained in areas
+                                        in the aerial image, enabling cross-view geo-localization—                similar to the region of operation [6], [9], and suffer from
+                                        estimation of the ground robot’s pose with respect to the                 decreased performance in novel regions.
+                                        global coordinate frame of the aerial image.                                 In contrast, our work presents a method for performing
+                                           Localizing in an aerial image offers many benefits in                  cross-view geo-localization in general environments without
+                                        downstream autonomy tasks. For example, knowing a robot’s                 requiring any prior knowledge of the environment, enabling
+                                        pose in an aerial image gives a human operator easy situ-                 easy generalization. We leverage foundation models [10]–
+                                        ational awareness, serving as a means for the operator to                 [12] for front-end open-set extraction of points (representing
+                                        specify mission plans and for the robot to communicate task               objects) and line segments (representing area borders) in any
+                                        performance results [5]. Additionally, cross-view localization            environment. We propose a novel mechanism for extracting
+                                             This work is supported by ARL DCIST under Cooperative Agreement
+                                                                                                                  hypotheses of point and line matches and incorporate these
+                                        Number W911NF-17-2-0181 and DSTA.                                         hypotheses into an outlier rejection framework for accurate
+                                             * These authors contributed equally to this work.
+                                                                                                                  cross-view geo-localization. We call our proposed method
+                                             1 Massachusetts Institute of Technology, Cambridge, MA 02139, USA.
+                                                                                                                  Meridian for its metric-semantic primitive data association.
+                                        {masonbp, andyli27, yixuany, jhow}@mit.edu.
+                                             2 GRASP Laboratory, University of Pennsylvania, Philadelphia, PA     We summarize our contributions as follows:
+                                        19104, USA. {fclad, cjtaylor}@seas.upenn.edu.                              1) A method for extracting point and line primitives from
+                                             3 U.S.   Army Combat Capabilities Development Command,
+                                        Army      Research     Laboratory,     Adelphi,   MD      20783,   USA.       aerial and ground views as inputs to a sparse matching
+                                        carlos.p.nieto2.civ@army.mil.                                                 problem for cross-view geo-localization.
+ 2) A data association distance metric that enables correct
+    primitive matching in extreme outlier regimes.
+ 3) A robust pose graph optimization algorithm that incor-
+    porates submap registration measurements as probabil-
+    ity distributions and solves for a set of inlier measure-
+    ments via discrete outlier measurement rejection.
+ 4) A unified cross-view localization system operating on
+    RGB-D inputs that demonstrates the ability to localize
+    a robot in a variety of challenging environments and
+    across different seasons without any fine-tuning or pose
+    initialization.
+  The code and Camp Dataset associated with the paper will
+be made open-source.
+                    II. R ELATED W ORK
+   Research in cross-view geo-localization spans both coarse,
+region-level position estimation (on the order of 10–100 m)
+and meter or sub-meter-level fine-grained pose estimation.
+Coarse Cross-View Image Matching. Early cross-view                Fig. 2: Our cross-view localization pipeline begins by extracting
+localization work formulated air-ground localization as a         sparse primitives, grouped in aerial patches and ground submaps.
+database retrieval problem, where the goal was to iden-           The matching and registration module uses submaps and aerial
+                                                                  patches to detect cross-view loop closures. Then, pose graph
+tify the best matching aerial image for a given ground
+                                                                  optimization is performed to estimate the ground trajectory. Once a
+image query [13], [14]. Initial approaches relied on hand-        rough trajectory is committed to, the resulting rotation can be used
+crafted descriptors to establish correspondences between          to guide the matching algorithm. We run mapping at a fixed 6 Hz
+aerial and ground imagery. More recently, Siamese-network-        and trigger submap creation after 20 new 3D segments are seen.
+based methods have demonstrated strong retrieval perfor-
+mance by learning global descriptors for aerial and ground
+images within a shared embedding space [15], [16].
+                                                                  OpenStreetMap (OSM) for building and road constraints to
+Fine-Grained Cross-View Pose Estimation. Recent ad-
+                                                                  guide accurate localization. In comparison, we use only a
+vances in learned architectures and training strategies have
+                                                                  single limited-field-of-view camera with depth values (which
+enabled neural networks to achieve fine-grained, meter-
+                                                                  can also be obtained through LiDAR-RGB fusion) and an
+level pose estimation from ground imagery [9], although
+                                                                  aerial orthophoto, without requiring scene-specific training
+many such methods assume known orientation. More re-
+                                                                  or a prior map.
+cent work explores hybrid learning and feature matching
+approaches [6], [17], as well as the incorporation of domain      Geometric Feature Matching. Similar to Ankenbauer et
+priors, such as exploiting the greater co-visibility of struc-    al. [20], we leverage the geometric similarity of observed
+tures with higher elevation [8]. Fervers et al. [18] evaluate     features across aerial and ground views for matching and
+a dense grid of candidate poses to estimate a probability         subsequent pose estimation. Geometry-based correspondence
+distribution over poses rather than a single hypothesis.          finding has roots in global point cloud registration, which
+Cross-View Robot Trajectory Estimation. Estimating a              seeks to register two point clouds by finding associations
+robot’s full trajectory in an aerial image extends fine-grained   between pairs of points [25]. Methods for performing global
+cross-view pose estimation to trajectory estimation over          point cloud registration include pose estimation via graduated
+time. These works can be categorized into algorithms that         non-convexity optimization [25], [26], random consensus
+assume a vehicle begins with a coarse initial pose estimate       sampling [27], and optimizing for large cliques of mutually
+and focus on minimizing drift and estimation error using          consistent associations [28]. Maximum clique or densest
+overhead imagery [7], [19], and those that tackle both            subgraph formulations have been used for performing global
+global localization in an aerial image and fine-grained pose      registration of 3D objects by representing objects by their
+estimation after convergence [4], [20]. Approaches to cross-      centroids and leveraging geometric consistency for matching
+view trajectory estimation include incorporating likelihood       across views [20], [29], [30]. Recent work has formulated
+measurements of potential poses into a particle filter [2],       line and plane primitive matching using the Grassmannian
+[4] and incorporating fine-grained pose measurements into a       metric to measure distances across pairs of primitives for
+factor graph [7]. Miller et al. [4] propose an algorithm for      consistency scoring [31], [32]. However, the Grassmannian
+extracting coarse semantics from a LiDAR point cloud and          metric can only represent primitives as unbounded, meaning
+efficiently scoring potential poses based on polar class-wise     line segments cannot be differentiated from infinite lines. In
+images. Most similar to our work, Ankenbauer et al. [20]          this work, we propose a novel scoring method that accounts
+detect and match predefined objects (rocks and cars) across       for bounded lines and can be used with a known rotation or
+views. Adjacent to cross-view localization, [21]–[24] use         translation to guide the solution when available.
+                III. P ROPOSED A PPROACH                           Ground 2D Segments                     Ground Primitives
+
+   We propose a method for estimating a geo-stamped trajec-
+tory of a robot from aerial imagery using a single limited-
+field-of-view camera with depth measurements. The funda-
+mental concept we leverage is that high-level point and line       Aerial 2D Segments                       Aerial Primitives
+features are useful as a sparse environment representation
+for matching features between aerial and ground views
+(see Fig. 1). A diagram of our cross-view mapping, match-
+ing, and trajectory estimation pipeline is shown in Fig. 2,
+broken up into three submodules: Mapping (Section III-A),
+Matching and Registration (Sections III-B and III-C), and
+Robust Pose Graph Optimization (Section III-D).
+   In an offline mapping phase, sparse points and lines (i.e.     Fig. 3: Example aerial and ground segment maps converted to
+primitives) with semantic descriptors are extracted from an       point and line primitives. Ground segment maps are built in 3D
+aerial image. Then, as a robot navigates in the area, it          and then projected to 2D, while Segment Anything [11] is used to
+                                                                  directly create 2D segments from aerial images. Ground and aerial
+uses RGB-D camera input to create a map of primitives,
+                                                                  2D segments are then converted to point and line primitives (right).
+which are grouped into submaps. Initially, the robot operates
+with no global location knowledge, so a place recognition
+module is used to recommend aerial patches for ground             sufficiently large. 3D segments in each new submap are
+submap registration. Our graph-theoretic data association         projected to 2D and converted to sparse points and lines
+algorithm is employed to match points and lines between           following the same procedure as aerial primitive extraction.
+the ground and aerial views, and these matches are used           The camera frustum of an RGB-D camera with a limited field
+to produce a probability distribution of the transformation       of view (FOV) and range tends to introduce line artifacts;
+between the submap center and the associated aerial patch.        therefore, we mark segment points along the FOV boundaries
+Likely pose hypotheses are passed as potential loop closures      and at the maximum depth range as border points, and retain
+to our outlier rejection module, which eventually commits to      only lines that are sufficiently distant from these points.
+a rough global localization estimate after sufficiently many      We show example aerial and ground segment maps and the
+consistent loop closures have been observed. Once a rough         resulting primitives in Fig. 3.
+global location has been obtained, we use the pose estimate
+to determine geographically proximate aerial patches (thus
+                                                                  B. Graph-Theoretic Outlier Rejection
+skipping place recognition) and provide a prior on rotation in
+submap registration, enabling more accurate pose refinement.         As both the primitive matching and the robust pose graph
+A. Ground and Aerial Primitive Extraction                         optimization leverage similar outlier rejection technology, we
+                                                                  introduce the common theoretical foundation here. Given an
+   The central goal of our sparse primitive extraction ap-
+                                                                  outlier-polluted set of measurements, a consistency graph
+proach is to find a set of sparse, high-level features rep-
+                                                                  G = (N , E) can be constructed, where nodes represent a
+resented in both the aerial and ground views. We find that
+                                                                  measurement, and weighted edges exist between measure-
+representing objects as points and region boundaries as lines
+                                                                  ments that are deemed consistent. An edge weight ei,j ∈
+(e.g., edge of a road or patch of grass) sparsely encodes
+                                                                  [0, 1] encodes the consistency between measurements i and
+important features observable from both views.
+                                                                  j, where an edge weight of 0 denotes that a pair of measure-
+   To extract aerial points and lines, we first split an aerial
+                                                                  ments are inconsistent. The graph G can be represented with
+reference image into overlapping aerial patches and run
+                                                                  an affinity matrix, M ∈ [0, 1]|N |×|N | , where each element
+Segment Anything [11] on each aerial patch. Each segment
+                                                                  M(i, j) = ei,j , i, j ∈ N .
+with an area below a threshold is represented as a single
+point feature defined by the segment centroid. Alpha shapes          Peterson et al. [30] showed that multiple measures of
+are then used to extract the border of each large segment,        consistency can be effectively incorporated by taking their
+and fine-grained borders are fused together into coarse lines     geometric mean, where for any n ∈ N and x1 , . . . , xn ∈ R,
+                                                                                                                          1
+
+based on proximity and semantic and directional similarity.       the geometric mean GM(x1 , . . . , xn ) ≜ (Πni=1 xi ) n . We
+Additionally, we run DINOv2 [12] on each aerial patch to          combine pairwise consistency and individual measurement
+assign each primitive a DINOv2 semantic embedding. Since          quality by letting
+the aerial imagery is typically obtained before a ground robot
+experiment, this computation can be done offline beforehand.                    M(i, j) = GM (s(i, j), q(i), q(j))                (1)
+   Ground metric-semantic primitives are created by first
+mapping segments as 3D point clouds with ROMAN [30]. To           where s(i, j) ∈ [0, 1] is a scoring function measuring
+enable incremental localization, newly observed 3D segments       pairwise consistency, and q(i) ∈ [0, 1] is a scoring function
+are stored in a queue, and the most recently seen segments        for the quality of a single input measurement. For pairwise
+are incorporated into a 3D submap when the queue is               measurements, we compute a consistency score f ∈ [0, 1] by
+                                                                         Aerial primitives                            Ground primitives                        Putative associations
+scoring a difference term d with a noise term σ,
+                                                                               oa1                                                        og3                    a1 = ( oa1 , og1 )
+                                                                                        oa3                                   og1                                a2 = ( oa1 , og2 )
+                      (      2
+                         exp −d
+                              2σ 2    |d| < σ                                          oa2    oa4                                   og2                          a3 = ( oa2 , og4 )
+           f (d, σ) =                                       (2)                                                                           og4
+                         0            otherwise.
+                                                                                                                        Consistency scoring
+Specific uses of f are discussed in Sections III-C and III-D.           sθ (a1 , a3 ) = 1                                                 sθ (a2 , a3 ) = 1
+                                                                                                oa1                                                                 oa1
+   Once a consistency graph is constructed, the goal of outlier         angle( oa1 , oa2 )                            og4                 angle( oa1 , oa2 )
+                                                                                                                                                                           oa2
+                                                                                                                                                                                               og4
+                                                                                ≈                         oa2               og1                   ≈                                     og2
+rejection becomes finding a set of mutually consistent nodes            angle( og1 , og4 )                                                angle( og2 , og4 )
+                                                                        spos (a1 , a3 ) = 1                                               spos (a2 , a3 ) = 0
+within the graph. We leverage the insights of Lusk et al. [28],         c( oa1 , oa2 )
+                                                                                                oa1             og1
+                                                                                                                                          c( oa1 , oa2 )
+                                                                                                                                                                    oa1               og2
+                                                                                                                            og4                                           oa2
+who further proposed that inliers tend to be found in the                   g
+                                                                              ≈ g                   oa2                                         ̸= g                                          og4
+                                                                        c( o1 , o4 )                                                      c( og2 , o4 )
+densest set of mutually consistent nodes. Then, a robust set
+of inlier measurements can be found by solving                     Fig. 4: Point and line association consistency scoring. The ground
+                                                                   truth associations are indicated by color. On the bottom left, oa1 and
+                      u⊤ Mu                                        oa2 are correctly matched with og1 and og4 . This match is validated
+                max n        .                                     via a distance and angle check. On the right, oa1 and oa2 are matched
+              u∈{0,1}  u⊤ u                                 (3)
+                                                                   with og2 and og4 . Although the two angles are consistent, the shortest
+          subject to ui uj = 0 if Mi,j = 0, ∀i, j.                 distance between the two lines is inconsistent, so these association
+Furthermore, Jia et al. [33] showed that approximate               pairs are deemed inconsistent.
+Bayesian inference techniques can be applied to this prob-
+lem, yielding an approximate probability distribution over         between infinite lines and bounded rays and line segments.
+the possible sets of inlier measurements. This distribution is     Existing approaches for line associations use the affine
+represented as a set of particles, which can be clustered into     Grassmannian metric [31], which treats lines as affine sub-
+nearby solutions to obtain a smaller set of likely hypotheses.     spaces. This is limiting for two reasons. First, since all
+By maintaining multiple candidate solutions during front-end       non-parallel infinite 2D lines intersect, the Grassmannian
+inlier selection, we are able to incorporate these probability-    metric between lines reduces to only the angle between two
+weighted hypotheses into a back-end solver, giving it more         lines, which does not discriminate enough between correct
+complete information and enabling the discovery of good            and spurious matches in 2D. Second, it is not clear how
+solutions in challenging, high-outlier regimes.                    to incorporate known rotation or translation priors into the
+                                                                   Grassmannian metric, which we show are helpful when a
+C. Metric-Semantic Primitive Matching                              coarse rotation or translation estimate is available.
+   Constructing initial probabilistic loop closure hypotheses         We instead propose a scoring metric that is general to
+begins with the creation of a ground submap. Once created,         both infinite and bounded lines and allows incorporation of
+we select a subset of aerial patches that will be used for         a known rotation constraint. We define
+primitive matching and registration. We use AnyLoc [34] to                           (
+create global descriptors for each aerial patch in the offline                         GM(sθ (ai , aj ), st (ai , aj )), is line(ai , aj )
+                                                                   sDA (ai , aj ) =
+aerial map creation phase. Similarly, AnyLoc is run at regular                         st (ai , aj ),                    otherwise.
+intervals on ground robot camera frames, and each ground                                                                               (4)
+submap receives a small set of global descriptors from frames      Scoring functions sθ and st are illustrated between two
+contained in that submap. We run primitive matching and            primitive sets in Fig. 4. We define the directional scoring
+registration on the top Kglobal patches with the highest global    function sθ to be
+descriptor similarity to any of the ground submap’s set of                                                                          
+global descriptors.                                                   sθ (ai , aj ) = f angle(oaui , oauj ) − angle(ogvi , ogvj ), σθ ,
+   In the matching module, points and lines from an aerial                                                                             (5)
+                                                                   where angle(oui , ouj ) = cos−1 d(oui )⊤ d(ouj ) measures
+                                                                                                                              
+patch and a ground submap are used to construct a set of
+putative associations based on the Kprim most semantically         the angle between two line directions, with d(oui ) being
+similar primitives. Each association ai = (oaui , ogvi ) is be-    the normalized direction vector of a line oui . By taking the
+tween a pair of points or between a pair of lines, with            absolute value, we ensure that we take the smaller of the
+superscripts a and g denoting aerial and ground primitives         two angles formed by two lines. Thus, sθ (ai , aj ) measures
+respectively, and ui and vi representing the aerial and ground     the difference between the two angles formed by the pair
+primitive indices belonging to the i-th association. Given         of lines with a noise term σθ . The two angles should be
+these putative associations, correspondence consistency is         invariant between modalities if the two associations ai and
+represented with a data association affinity matrix, MDA ,         aj are consistent.
+where MDA (i, j) ∈ [0, 1] follows the general scoring formula         The translational invariant st (ai , aj ) scores the consistency
+in Equation (1) with custom scoring functions sDA and qDA .        between pairs of associations of any primitive type. Let
+Then, the outlier rejection described in Section III-B is used     c(oui , ouj ) = p̃(oui , ouj )− p̃(ouj , oui ), where p̃(oui , ouj ) ∈
+to identify a dense subset of mutually consistent associations.    R3 returns the point on primitive oui that is nearest to object
+   Importantly, we propose a novel scoring function for            ouj . Thus, c defines a vector between the two closest points
+point-to-point and line-to-line associations that differentiates   on objects oui and ouj . Then, we define the translational
+ Aerial patch (m, n)                  Aerial patch (r, t)
+                                                                         D. Robust Pose Graph Optimization
+                                                                           We formulate cross-view trajectory estimation as a robust
+        Am,n                                         Ar,t                pose graph optimization (RPGO) problem where the graph
+                                                                         consists of ground nodes Xk ∈ SE(3), k = 1, . . . , K, repre-
+         Tim,n                                       Tjr,t               senting the K ground poses, and aerial nodes Am,n ∈ SE(3),
+                      Xi
+                                             Xj                          m = 1, . . . , M , n = 1, . . . , N , representing an aerial image
+                                                                         divided into M ×N patches. Since aerial patches are already
+Fig. 5: Cross-view pose graph. Aerial patches are connected via
+                                                                         in a common global frame, we only optimize the ground
+known translations, and pose variables are connected via odometry        poses. We write the cross-view registration probability distri-
+estimates. Ground poses Xi and Xj estimate a distribution of             bution obtained from our registration module as Tkm,n where
+potential poses in aerial patches, Am,n and Ar,t respectively.           (m, n) denotes the aerial patch and k denotes the ground
+Individual hypotheses in Tkm,n and Tjr,t can be evaluated for            pose index. Concretely, we represent this
+consistency by comparing the chained odometry transform Todom                                                                        oa set
+                                                                                                                      ndistribution as L
+and the chained loop closure transform TLC .                             of L hypotheses, such that Tkm,n =             Tm,n     m,n
+                                                                                                                          k,ℓ , pk,ℓ       ,
+                                                                                    m,n                                               ℓ=1
+                                                                         where Tk,ℓ represents a single hypothesis transformation
+                                                                         corresponding to a probability pm,n  k,ℓ . We approximate each
+invariant as
+                                                                         normalized probability pm,n k,ℓ as the number of particles that
+                                                                       were part of the corresponding cluster Tm,n   k,ℓ divided by the
+   st (ai , aj ) = f ∥c(oaui , oauj )∥ − ∥c(ogvi , ogvj )∥, σt .   (6)   total number of particles.
+                                                                            In practice, the collection of all submap-to-aerial-patch
+                                                                         probability distributions contains many incorrect individual
+The key insight here is that the distance between the two                hypotheses, which stems from two factors: first, place recog-
+closest points on two primitives is invariant to rotation and            nition in cross-view regimes is difficult, requiring registration
+translation, so we can use this distance as a consistency                attempts on a large number of aerial patches, and second,
+check on pairs of associations. Furthermore, if a prior on               cross-view registration tends to be highly multi-modal. In-
+rotation exists (e.g., from a rough initial pose after the system        spired by [36], we approach this problem with the same
+has globally localized), st and sθ can naturally incorporate             unified outlier rejection mechanism outlined in Section III-B.
+the known rotation by splitting st into x and y components               In this scenario each element of the affinity matrix MRPGO
+and evaluating absolute angles with sθ . In this way, high-              represents consistency between a pair of loop closures rather
+scoring matches that are not consistent with a known rotation            than a pair of associations. Each MRPGO (i, j) considers
+direction can be rejected. Finally, following the findings               two discrete loop closure measurements, Tm,n             and Tr,t
+                                                                                                                             i         j ,
+of [30], we incorporate the semantics into the singular                  where we drop the hypothesis subscript for simplicity. Then
+quality score qDA by taking the scaled cosine similarity of              the two measurements, Todom = X−1            i Xj and TLC =
+the associated primitives’ DINOv2 [12] descriptors. Using                               −1
+                                                                         (Am,n Tm,ni   )   A r,t Tr,t
+                                                                                                  j   , should be  similar to each other if
+sDA and qDA , the data association affinity matrix MDA is                the two loop closures are consistent. We use the transforms
+computed and [33] is used to solve for a distribution of inlier          to construct the pairwise score,
+data association sets represented as particles.
+                                                                           sRPGO Tm,n , Tr,t   = GM f ψ(T−1
+                                                                                                                             
+   We use each particle’s association vector to compute a 2D                      i      j               odom TLC ), σψ (i, j) ,
+transformation between the center of the aerial patch and                                              f (∥todom − tLC ∥, σt (i, j)))   (7)
+the center of the ground submap using a modification of
+Arun’s method [35]. Line directions are treated equivalently             where ψ extracts the 2D yaw from a transformation, todom
+to centroid-adjusted points when constructing the cross-                 and tLC represent the translational components of the cor-
+covariance matrix, ensuring that the rotation aligns both                responding transformations, and σψ and σt are rotation and
+points and line directions. Translation is estimated by jointly          translation noise terms. While maximum clique approaches
+minimizing point and Plücker line coordinate errors via                 are a common way of rejecting outliers in pose graph
+weighted least squares. To resolve line direction ambiguities,           optimization [36], our key contribution is defining σψ and
+a minimal non-degenerate subset of associated points and/or              σt as functions that scale linearly with path length between
+lines is selected, and all possible line direction combinations          the two robot poses. This models the marginal uncertainty
+are enumerated, with a transform computed for each. The                  between two poses connected by odometry measurements,
+transform yielding the smallest error across all primitives is           without the heavy computation of calculating that uncertainty
+used to fix line directions, after which a refined transform             for every pair of ground submaps. Without scaling the
+is computed using all inlier associations. We then cluster               uncertainty terms, outlier rejection is overly conservative
+the transformations estimated from all association particles             and cannot account for the drift that occurs from robot
+in pose space. The top L largest clusters by cardinality                 odometry. Other works have addressed this with a second
+are selected as pose estimate hypotheses. This procedure                 solver using graduated non-convexity after an initial frame
+produces a potentially multi-modal pose distribution, which              alignment [37]; however, our single step process is more
+is provided to the robust pose graph optimization module.                computationally reasonable and avoids cascaded failures.
+            Park / Campus                                        Camp A                                 Camp B
+
+
+
+
+                                                       Camp A Out-Of-Date                       Camp B Out-Of-Date
+                                                          Aerial Image                              Aerial Image
+
+
+
+      Camp Short
+      Off-Road
+
+
+
+
+Fig. 6: Top row and bottom right two images: self-collected aerial images and the final optimized trajectory of each sequence shown in a
+unique color (corresponding to sequence colors in Tables II and III) with the ground truth drawn in black. Bottom left: trajectories used
+for the off-road submap registration experiment.
+
+   Furthermore, we can naturally integrate the different es-          odometry. Ground-truth pose was obtained by fusing GPS
+timated probabilities of different individual hypotheses
+                                                        via         and odometry.
+                                                    m,n                  Finally, we evaluate Meridian on our self-collected Camp
+the quality score, which we define as qRPGO Tk,ℓ           =
+pm,n  / max        pm,n
+                         . Then, once M      is computed, we          A and Camp B datasets with 10 trajectories totaling
+  k,ℓ       ℓ̃∈1..L k,ℓ̃                RPGO
+use CLIPPER [28] to solve for a set of inlier loop closures.          6.3 km. Most of the traversal is constrained to roads due
+Outlier loop closures are removed from the pose graph and             to traversability limitations, but roughly one fifth covers
+pose graph optimization is performed to estimate the robot            rocky off-road areas, fields, and trails, enabling cross-view
+trajectory in the global frame.                                       localization evaluation in previously untested environments.
+                                                                      We evaluate all 10 sequences on same-week aerial imagery
+                      IV. E XPERIMENTS                                and five sequences (which maintain sufficient overlap with
+   We evaluate the full Meridian pipeline for robot cross-view        the different geographic footprint of the older aerial imagery)
+trajectory estimation from an aerial image, and additionally          on 1.5-year-old aerial imagery. The older imagery contains
+perform isolated ground-to-aerial submap registration exper-          seasonal changes, moved objects, and partial coverage dif-
+iments. Represented regions span diverse urban and natural            ferences. Ground data was collected in April 2026 with the
+environments, testing generalization without environment-             same sensor suite as the Park/Campus dataset, and ground-
+specific training or fine-tuning.                                     truth poses are obtained from GPS and odometry with
+   Datasets First, we test Meridian using the KITTI odome-            manual correction for GPS-degraded sequences A-5 and A-7.
+try dataset [38], showcasing a large-scale urban environment.            Implementation Details We use 60 m×60 m aerial
+We use KISS-ICP [39] for odometry and LiDAR-projected                 patches with 50% overlap and ground submaps of 120 3D
+depth maps for mapping. Aerial imagery is obtained from               segments. We set Kglobal = 25, Kprim = 20, σt =2 m,
+Vexcel. Next, we evaluate Meridian on a self-collected                σθ =20 deg, and L = 25. Rough global localization is
+Park/Campus Dataset with five robot trajectories totaling             accepted after ≥ 6 loop closures are accepted as inliers and
+3.1 km (Fig. 6). The traversals cover parkland, sidewalks,            the inlier set makes up at least 50% of all ground submaps.
+parking lots, and narrow alleyways, extending evaluation
+beyond autonomous-driving settings. We use an aerial or-              A. Full Pipeline Experiments
+thomosaic from drone imagery collected in November 2024.                 We begin by running the Meridian cross-view localization
+RGB-D ground data was collected a year later (November                pipeline on the KITTI odometry sequences 00, 02, and
+2025) on a heterogeneous team of two Clearpath Husky                  09, following [4]. We report RMS absolute trajectory error
+UGVs, two Boston Dynamics Spots, and an Agile-X Scout                 (ATE) in Table I, computed between OXTS ground truth
+Mini with ZED 2i cameras. The Husky and Scout UGVs                    and Meridian’s estimated trajectory. The reported “incremen-
+use DLIO [40] and the Spots use onboard visio-kinematic               tal” ATE reflects the instantaneous pose estimate error at
+                          TABLE I: KITTI ATE (m)                                          TABLE III: Trajectory Estimation Error on Camp Dataset
+
+             Method                          Seq. 00      Seq. 02     Seq. 09                                                                      ATE (m)
+                                                                                                    Robot         Path
+             OSM-SLAM [21]                     3.8          1.3          –             Seq.                                       Up-To-Date Aerial            Outdated Aerial
+    OSM
+
+                                                                                                    Type        Len. (m)
+             Przewodowski [22]                 2.8          3.1         3.6
+             Li [23]*                          1.6         failed       1.1                                                       Inc.         Final           Inc.      Final
+
+             Miller [4]                        2.0             9.1      7.2            A-1           Spot          1426           4.50         2.61
+    Aerial
+
+
+
+
+             Ankenbauer [20]                   3.5             4.4      3.0            A-2          Husky           467           4.48         3.15
+             Meridian (incremental)            2.0             3.3      2.4            A-3          Husky           409           2.51         2.16
+             Meridian (final trajectory)       1.5             4.2      2.1            A-4           Spot           458           1.53         1.38            3.00       2.27
+                                                                                       A-5           Spot           211           1.42         2.02            1.79        1.6
+   * Did not report whether error is reported as RMSE or mean or                       A-6           Spot           506           2.04         2.78
+   whether error is absolute in a global position sense or whether [41]                A-7          Husky           996           3.66         2.09            7.25       4.07
+   was used to provide a least-squares alignment.                                      B-1           Spot           597           4.72         2.94
+                                                                                       B-2           Spot           448           2.60         2.27            4.12       3.80
+TABLE II: Trajectory Estimation Error on Park/Campus Dataset                           B-3           Spot           755           2.87         2.23            4.34       2.84
+                                                                                     Mean             –               –           3.03         2.38            4.10       2.91
+                  Robot            Path              Incremental       Final          Std             –               –           1.18         0.47            1.82       0.93
+  Sequence
+                  Type          Length (m)             ATE (m)        ATE (m)
+       1           Spot              504                3.22            1.77       TABLE IV: Registration Success Rate (Percentage <5 m, <5 deg)
+       2          Husky              239                1.07            1.22
+       3           Spot              951                2.52            2.25       Dataset Method                         Known Rotation                     Unknown Rotation
+       4          Husky              694                 2.2            2.38
+                                                                                                                 Top-1 Top-5 Top-10 Top-25 Top-1 Top-5 Top-10 Top-25
+       5          Scout              734                1.56            1.07
+                                                                                               Meridian           38.3    71.3    82.4     92.7       23.0    44.1     53.6      62.8
+
+
+
+
+                                                                                    Seq. 00
+                                                     2.11 ± 0.75     1.74 ± 0.53
+
+
+
+
+                                                                                    KITTI
+ Mean / Std           –               –
+                                                                                               Meridian w/o Lines 41.8    70.1    76.6     80.1       22.2    36.0     43.7      56.3
+                                                                                                 2
+                                                                                               FG                 77.0    95.4    96.6     98.9        –       –        –         –
+
+each timestamp after Meridian has committed to a global                                        Meridian           53.5    80.7    89.5     92.1       39.5    61.4     66.7      73.7
+
+
+
+                                                                                    Campus
+                                                                                     Park/
+                                                                                               Meridian w/o Lines 43.9    71.1    77.2     84.2       29.8    38.6     45.6      59.6
+localization, and we additionally report the RMSE of the                                       FG2
+                                                                                                                  21.1    44.7    57.9     78.9        –       –        –         –
+final optimized trajectory. We include OpenStreetMap-based                          Camp
+                                                                                               Meridian           33.7    61.1    69.3     79.1       15.7    27.5     36.3      46.7
+methods for reference, though they require mapped roads and
+                                                                                     All
+                                                                                               Meridian w/o Lines 28.8    50.7    55.9     61.4       8.8     17.3     23.9      34.0
+                                                                                               FG2                22.5    48.0    62.7     75.5        –       –        –         –
+are therefore limited to urban settings. In contrast, Meridian
+                                                                                    Off-Road
+
+
+
+requires only overhead imagery and matches or outperforms                                      Meridian           30.3    53.0    62.1     72.7        9.1    13.6     22.7      36.4
+                                                                                     Camp
+
+
+
+
+                                                                                               Meridian w/o Lines 22.7    45.5    51.5     65.2        4.5    16.7     18.2      34.8
+prior aerial-image-based methods in both incremental and                                       FG2
+                                                                                                                  13.6    27.3    36.4     45.5         –      –        –         –
+final ATE.
+   Furthermore, Meridian generalizes well to environments                           TABLE V: RPGO Experiment: Camp A ATE (m) (Inc. / Final)
+beyond urban driving scenes, demonstrated by performance
+                                                                                                      A-1       A-2         A-3          A-4       A-5           A-6          A-7
+on the Park/Campus and Camp sequences in Tables II
+                                                                                   Meridian    4.5 / 2.6 4.5 / 3.2 2.5 / 2.2 1.5 / 1.4 1.4 / 2.0 2.0 / 2.8 3.7 / 2.1
+and III. These environments include featureless landscapes                         w/o scaling - / 17.2 - / 20.1 - / 95.5 - / 2.5       - / 1.7   - / 7.2   - / 5.0
+and repetitive geometries including sidewalks, parking lots,
+rural roads, fields, forested areas, and off-road terrain. Across
+the Park/Campus and Camp sequences, Meridian achieves                              predicted poses for top-L evaluation. We evaluate Meridian
+an average incremental ATE of 3.07 m and final ATE of                              variants using both known and unknown rotation, but only
+2.35 m over 9 km of unique traversal. Using 1.5-year-old                           report FG2 in a known-rotation setting since FG2 requires
+aerial imagery, Meridian exhibits only modest degradation                          360-degree imagery for unknown-rotation inference.
+despite seasonal changes, moved objects, and partial map                              Although FG2 outperforms Meridian on KITTI submaps,
+coverage.                                                                          we find that Meridian generalizes better across all environ-
+                                                                                   ments and consistently outperforms FG2 on our self-collected
+B. Submap Registration Experiments                                                 data. Furthermore, we find that our method for matching
+                                                                                   both points and lines results in higher registration success
+   We isolate the matching and registration module by split-
+                                                                                   rate, especially in the Camp All and Park/Campus submaps,
+ting robot trajectories into submaps created every 40 m and
+                                                                                   where region boundaries yield abundant line features.
+evaluate registration success on each ground submap in a
+60 m×60 m aerial patch. We report the top-L success rate                           C. Loop Closure Outlier Rejection Experiments
+for L ∈ {1, 5, 10, 25}, where a hypothesis is successful if it                        Finally, in Table V we compare Meridian against a variant
+is within 5 m translation and 5◦ rotation error. We highlight                      of our method that does not scale uncertainty with distance
+performance on off-road terrain by registering a subset of off-                    traveled in loop closure rejection (“w/o scaling”). Without
+road submaps to the 1.5-year-old overhead imagery, which                           uncertainty scaling, incremental solutions are never accepted
+contains more of the off-road regions.                                             due to excessive rejection of loop closures. As a result, the
+   We compare Meridian to a variant, “Meridian w/o Lines”,                         final trajectory errors are generally much higher as well,
+which only uses points for registration. Additionally, we                          indicating that this variant is overly conservative.
+compare against FG2 [6], a learning-based cross-view geo-
+localization method trained on KITTI data. Since FG2 op-                                              V. C ONCLUSION
+erates on a single ground and aerial image pair, we run it                           We have demonstrated our cross-view localization pipeline
+on each ground image in a Meridian submap and cluster its                          across a range of urban and natural environments, and
+shown that metric-semantic primitives can be reliably as-                       [15] S. Hu, M. Feng, R. M. Nguyen, and G. H. Lee, “Cvm-net: Cross-view
+sociated across viewpoints to register ground robot maps                             matching network for image-based ground-to-aerial geo-localization,”
+                                                                                     in Proceedings of the IEEE Conference on Computer Vision and
+with overhead aerial imagery. A limitation of the proposed                           Pattern Recognition, 2018, pp. 7258–7267.
+work is a low recall rate from place recognition, requiring                     [16] L. M. Downes, D.-K. Kim, T. J. Steiner, and J. P. How, “City-wide
+the algorithm to run matching on many non-overlapping                                street-to-satellite image geolocalization of a mobile ground agent,” in
+                                                                                     2022 IEEE/RSJ International Conference on Intelligent Robots and
+ground submap and aerial patch pairs. While these can be                             Systems (IROS). IEEE, 2022, pp. 11 102–11 108.
+rejected downstream by our robust pose graph optimization,                      [17] P. Xia, Q. Wu, L. Yu, Y. Liu, M. Xiong, L. Liang, Y. Zhang, and
+scalability would be improved with higher cross-view place                           Y. Wan, “Revisiting cross-view localization from image matching,”
+                                                                                     arXiv e-prints, pp. arXiv–2508, 2025.
+recognition recall. Furthermore, we have observed that DI-                      [18] F. Fervers, S. Bullinger, C. Bodensteiner, M. Arens, and R. Stiefel-
+NOv2 [12] feature similarity tends to be less discriminative                         hagen, “Uncertainty-aware vision-based metric cross-view geolocal-
+across aerial and ground views than between two ground                               ization,” in Proceedings of the IEEE/CVF Conference on Computer
+                                                                                     Vision and Pattern Recognition, 2023, pp. 21 621–21 631.
+views. Future work includes investigating methods to bridge                     [19] M. Á. Muñoz-Bañón, A. Olivas, E. Velasco-Sánchez, F. A. Candelas,
+the semantic differences between ground and aerial views.                            and F. Torres, “Geo-localization based on dynamically weighted factor-
+                                                                                     graph,” IEEE Robotics and Automation Letters, vol. 9, no. 6, pp. 5599–
+                                                                                     5606, 2024.
+                        ACKNOWLEDGMENT                                          [20] J. Ankenbauer, P. C. Lusk, A. Thomas, and J. P. How, “Global local-
+                                                                                     ization in unstructured environments using semantic object maps built
+   Portions of the code were developed using Claude Code.                            from various viewpoints,” in 2023 IEEE/RSJ international conference
+                                                                                     on intelligent robots and systems (IROS). IEEE, 2023, pp. 1358–1365.
+                                                                                [21] M. Frosi, V. Gobbi, and M. Matteucci, “Osm-slam: Aiding slam
+                             R EFERENCES                                             with openstreetmaps priors,” Frontiers in Robotics and AI, vol. 10,
+                                                                                     p. 1064934, 2023.
+ [1] L. Carlone, A. Kim, T. Barfoot, D. Cremers, and F. Dellaert, “Part1        [22] A. Przewodowski, F. S. Osório, and V. G. Junior, “Global localization
+     prelude,” in SLAM Handbook. From Localization and Mapping to                    using openstreetmap and elevation offsets.” J. Braz. Comput. Soc.,
+     Spatial Intelligence, L. Carlone, A. Kim, T. Barfoot, D. Cremers, and           vol. 30, no. 1, pp. 264–273, 2024.
+     F. Dellaert, Eds. Cambridge University Press, 2026.                        [23] Z. Li, R. Zuo, Y. Wang, F. Ding, C. Wei, and M. Wu, “Odometry-
+ [2] D.-K. Kim and M. R. Walter, “Satellite image-based localization                 assisted lidar-openstreetmap matching method for vehicle global po-
+     via learned embeddings,” in 2017 IEEE international conference on               sitioning,” IEEE Internet of Things Journal, 2026.
+     robotics and automation (ICRA). IEEE, 2017, pp. 2073–2080.                 [24] S. Lee and J.-H. Ryu, “Autonomous vehicle localization without prior
+ [3] S. Wang, Y. Zhang, A. Vora, A. Perincherry, and H. Li, “Satellite               high-definition map,” IEEE Transactions on Robotics, vol. 40, pp.
+     image based cross-view localization for autonomous vehicle,” in 2023            2888–2906, 2024.
+     IEEE International Conference on Robotics and Automation (ICRA).           [25] Q.-Y. Zhou, J. Park, and V. Koltun, “Fast global registration,” in
+     IEEE, 2023, pp. 3592–3599.                                                      European conference on computer vision. Springer, 2016, pp. 766–
+ [4] I. D. Miller, A. Cowley, R. Konkimalla, S. S. Shivakumar, T. Nguyen,            782.
+     T. Smith, C. J. Taylor, and V. Kumar, “Any way you look at                 [26] H. Yang, J. Shi, and L. Carlone, “Teaser: Fast and certifiable point
+     it: Semantic crossview localization and mapping with lidar,” IEEE               cloud registration,” IEEE Transactions on Robotics, vol. 37, no. 2, pp.
+     Robotics and Automation Letters, vol. 6, no. 2, pp. 2397–2404, 2021.            314–333, 2020.
+ [5] M. A. Hsieh, A. Cowley, J. F. Keller, L. Chaimowicz, B. Grocholsky,        [27] M. A. Fischler and R. C. Bolles, “Random sample consensus: a
+     V. Kumar, C. J. Taylor, Y. Endo, R. C. Arkin, B. Jung, et al., “Adaptive        paradigm for model fitting with applications to image analysis and
+     teams of autonomous aerial and ground robots for situational aware-             automated cartography,” Communications of the ACM, vol. 24, no. 6,
+     ness,” Journal of field robotics, vol. 24, no. 11-12, pp. 991–1014,             pp. 381–395, 1981.
+     2007.                                                                      [28] P. C. Lusk and J. P. How, “CLIPPER: Robust Data Association without
+ [6] Z. Xia and A. Alahi, “Fgˆ 2: Fine-grained cross-view localization by            an Initial Guess,” IEEE Robotics and Automation Letters, 2024.
+     fine-grained feature matching,” in Proceedings of the Computer Vision      [29] R. Dubé, M. G. Gollub, H. Sommer, I. Gilitschenski, R. Siegwart,
+     and Pattern Recognition Conference, 2025, pp. 6362–6372.                        C. Cadena, and J. Nieto, “Incremental-segment-based localization in
+ [7] Y. Zhang, Y. Shi, S. Wang, A. Vora, A. Perincherry, Y. Chen, and                3-d point clouds,” IEEE Robotics and Automation Letters, vol. 3, no. 3,
+     H. Li, “Increasing slam pose accuracy by ground-to-satellite image              pp. 1832–1839, 2018.
+     registration,” in 2024 IEEE International Conference on Robotics and       [30] M. B. Peterson, Y. X. Jia, Y. Tian, A. Thomas, and J. P. How,
+     Automation (ICRA). IEEE, 2024, pp. 8522–8528.                                   “ROMAN: Open-Set Object Map Alignment for Robust View-
+ [8] S. Wang, C. Nguyen, J. Liu, Y. Zhang, S. Muthu, F. A. Maken,                    Invariant Global Localization,” in Robotics: Science and Systems
+     K. Zhang, and H. Li, “View from above: Orthogonal-view aware cross-             (RSS), 2025.
+     view localization,” in Proceedings of the IEEE/CVF Conference on           [31] P. C. Lusk, D. Parikh, and J. P. How, “GraffMatch: Global matching of
+     Computer Vision and Pattern Recognition, 2024, pp. 14 843–14 852.               3d lines and planes for wide baseline lidar registration,” IEEE Robotics
+ [9] Y. Shi and H. Li, “Beyond cross-view image retrieval: Highly accurate           and Automation Letters, vol. 8, no. 2, pp. 632–639, 2022.
+     vehicle localization using satellite image,” in Proceedings of the IEEE    [32] Z. Yu, Z. Qiao, W. Liu, H. Yin, and S. Shen, “Slim: Scalable and
+     Conference on Computer Vision and Pattern Recognition, 2022.                    lightweight lidar mapping in urban environments,” IEEE Transactions
+[10] X. Zhao, W. Ding, Y. An, Y. Du, T. Yu, M. Li, M. Tang, and J. Wang,             on Robotics, 2025.
+     “Fast segment anything,” arXiv preprint arXiv:2306.12156, 2023.            [33] Y. Jia, M. B. Peterson, Q. Li, Y. Tian, and J. P. How, “Distribution
+[11] A. Kirillov, E. Mintun, N. Ravi, H. Mao, C. Rolland, L. Gustafson,              estimation for global data association via approximate bayesian infer-
+     T. Xiao, S. Whitehead, A. C. Berg, W.-Y. Lo, et al., “Segment                   ence,” arXiv preprint arXiv:2509.15565, 2025.
+     anything,” in Proceedings of the IEEE/CVF International Conference         [34] N. Keetha, A. Mishra, J. Karhade, K. M. Jatavallabhula, S. Scherer,
+     on Computer Vision, 2023, pp. 4015–4026.                                        M. Krishna, and S. Garg, “AnyLoc: Towards universal visual place
+[12] M. Oquab, T. Darcet, T. Moutakanni, H. Vo, M. Szafraniec, V. Khali-             recognition,” IEEE Robotics and Automation Letters, vol. 9, no. 2, pp.
+     dov, P. Fernandez, D. Haziza, F. Massa, A. El-Nouby, et al., “Dinov2:           1286–1293, 2023.
+     Learning robust visual features without supervision,” arXiv preprint       [35] K. S. Arun, T. S. Huang, and S. D. Blostein, “Least-squares fitting
+     arXiv:2304.07193, 2023.                                                         of two 3-d point sets,” IEEE Transactions on pattern analysis and
+[13] T.-Y. Lin, S. Belongie, and J. Hays, “Cross-view image geolocaliza-             machine intelligence, no. 5, pp. 698–700, 1987.
+     tion,” in Proceedings of the IEEE Conference on Computer Vision and        [36] J. G. Mangelson, D. Dominic, R. M. Eustice, and R. Vasudevan, “Pair-
+     Pattern Recognition, 2013, pp. 891–898.                                         wise consistent measurement set maximization for robust multi-robot
+[14] A. Durgam, S. Paheding, V. Dhiman, and V. Devabhaktuni, “Cross-                 map merging,” in 2018 IEEE international conference on robotics and
+     view geo-localization: a survey,” IEEE Access, 2024.                            automation (ICRA). IEEE, 2018, pp. 2916–2923.
+[37] Y. Tian, Y. Chang, F. H. Arias, C. Nieto-Granda, J. P. How, and
+     L. Carlone, “Kimera-multi: Robust, distributed, dense metric-semantic
+     slam for multi-robot systems,” IEEE Transactions on Robotics, vol. 38,
+     no. 4, 2022.
+[38] A. Geiger, P. Lenz, C. Stiller, and R. Urtasun, “Vision meets robotics:
+     The kitti dataset,” The international journal of robotics research,
+     vol. 32, no. 11, pp. 1231–1237, 2013.
+[39] I. Vizzo, T. Guadagnino, B. Mersch, L. Wiesmann, J. Behley, and
+     C. Stachniss, “KISS-ICP: In Defense of Point-to-Point ICP – Simple,
+     Accurate, and Robust Registration If Done the Right Way,” IEEE
+     Robotics and Automation Letters (RA-L), vol. 8, no. 2, pp. 1029–1036,
+     2023.
+[40] K. Chen, B. T. Lopez, A.-a. Agha-mohammadi, and A. Mehta, “Direct
+     lidar odometry: Fast localization with dense point clouds,” IEEE
+     Robotics and Automation Letters, vol. 7, no. 2, pp. 2000–2007, 2022.
+[41] B. K. Horn, “Closed-form solution of absolute orientation using unit
+     quaternions,” Journal of the optical society of America A, vol. 4, no. 4,
+     pp. 629–642, 1987.
+
