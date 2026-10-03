@@ -198,15 +198,15 @@ $$
 编码器和记忆模块为：
 
 $$
-z_t^o=\operatorname{MLP}(O_t)
+z_t^o=\operatorname{MLP}(O_t)\in\mathbb R^{32}
 $$
 
 $$
-z_t^d=\operatorname{ViT}(D_t)
+z_t^d=\operatorname{ViT}(D_t)\in\mathbb R^{64}
 $$
 
 $$
-h_t=\operatorname{GRU}(z_t^o,z_t^d,h_{t-1})
+h_t=\operatorname{GRU}(z_t^o,z_t^d,h_{t-1})\in\mathbb R^{512}
 $$
 
 Depth ViT 使用：
@@ -219,11 +219,11 @@ Depth ViT 使用：
 JEPA 预测头利用 GRU 状态和动作历史预测下一时刻 latent：
 
 $$
-\hat z_{t+1}^o=\operatorname{MLP}_o(h_t,A_t)
+\hat z_{t+1}^o=\operatorname{MLP}_o(h_t,A_t)\in\mathbb R^{32}
 $$
 
 $$
-\hat z_{t+1}^d=\operatorname{MLP}_d(h_t,A_t)
+\hat z_{t+1}^d=\operatorname{MLP}_d(h_t,A_t)\in\mathbb R^{64}
 $$
 
 其重要含义是：未来观测不是只由地形决定，也由机器人将采取的动作决定。机器人向前走、左转或原地旋转时，下一时刻 LiDAR 看到的区域不同，因此需要学习 action-conditioned prediction。
@@ -278,7 +278,7 @@ $$
 =
 \frac{1}{T_{\mathrm{JEPA}}M}
 \sum_{t=1}^{T_{\mathrm{JEPA}}}
-\sum_{m=1}^{M}T(q_t^{(m)})
+\sum_{m=1}^{M}\mathcal T(q_t^{(m)})
 $$
 
 最终 PE-JEPA 损失为：
@@ -303,7 +303,7 @@ $$
 教师编码器：
 
 $$
-z_t^e=\operatorname{MLP}(O_t,m_t,s_t)
+z_t^e=\operatorname{MLP}(O_t,m_t,s_t)\in\mathbb R^{192}
 $$
 
 其中：
@@ -316,7 +316,7 @@ $$
 $$
 \hat z_t^e
 =
-\operatorname{MLP}\left(O_t,\operatorname{sg}(h_t)\right)
+\operatorname{MLP}\left(O_t,\operatorname{sg}(h_t)\right)\in\mathbb R^{192}
 $$
 
 学生不能访问 $m_t$ 和 $s_t$，只能用部署可获得的 $O_t$ 与 JEPA hidden state $h_t$。
@@ -469,17 +469,17 @@ LiDAR 加入：
 
 并行环境分配为：
 
-\[
-N_{env}^s=1024,qquad N_{env}^t=3072
-\]
+$$
+N_{\mathrm{env}}^s=1024,\qquad N_{\mathrm{env}}^t=3072
+$$
 
 总计 4096 个环境。
 
 学生分支不是从训练第一步就完全参与：
 
-1. (k<5000)：全部 rollout 使用教师分支；
-2. (5000\le k<10000)：学生环境数从 0 线性增加到 1024，学生 PPO surrogate-loss 权重从 0 增加到 1；
-3. (k\ge10000)：学生分支完整参与训练。
+1. $k<5000$：全部 rollout 使用教师分支；
+2. $5000\le k<10000$：学生环境数从 0 线性增加到 1024，学生 PPO surrogate-loss 权重从 0 增加到 1；
+3. $k\ge10000$：学生分支完整参与训练。
 
 这是一个针对训练稳定性的 curriculum：先让教师策略学会基本运动，再逐渐让共享 actor 适应学生提供的不完美 embedding。
 
@@ -568,7 +568,7 @@ N_{env}^s=1024,qquad N_{env}^t=3072
 
 - perception process 从 Livox driver 接收点云；
 - 通常累积 5 个连续扫描；
-- 投影为 (60\times25) 深度图；
+- 投影为 $60\times25$ 深度图；
 - control process 接收深度图并控制机器人；
 - policy 运行在 50 Hz；
 - JEPA 运行在 10 Hz；
@@ -629,14 +629,14 @@ Jetson 上的 profiling 结果：
 
 ### 1. 遮挡对深度 latent 的影响
 
-作者从 Rough、Steps、Boxes、InvPyramid 四种地形中各随机抽取 1000 张深度图，对每张图改变 mask 比例 (p_{mask}\in[0,1])，比较遮挡后的深度 latent 与未遮挡 latent：
+作者从 Rough、Steps、Boxes、InvPyramid 四种地形中各随机抽取 1000 张深度图，对每张图改变 mask 比例 $p_{\mathrm{mask}}\in[0,1]$，比较遮挡后的深度 latent 与未遮挡 latent：
 
-\[
-r(p_{mask})
+$$
+r(p_{\mathrm{mask}})
 =
-\frac{\left\|z^d(p_{mask})-z^d(0)\right\|_2}
+\frac{\left\|z^d(p_{\mathrm{mask}})-z^d(0)\right\|_2}
 {\left\|z^d(0)\right\|_2}
-\]
+$$
 
 结果是：mask 比例越大，latent 距离总体越大；四种地形的趋势相近。
 
@@ -648,7 +648,7 @@ r(p_{mask})
 
 ### 2. t-SNE 检查表示的结构稳定性
 
-作者将深度 latent (z_t^d) 和 JEPA hidden state (h_t) 用 t-SNE 映射到二维。
+作者将深度 latent $z_t^d$ 和 JEPA hidden state $h_t$ 用 t-SNE 映射到二维。
 
 对于 30%、60%、90% mask，保持干净观测生成的 reference embedding 坐标不变，再看遮挡样本的相对位置。
 
@@ -664,13 +664,13 @@ r(p_{mask})
 
 作者冻结训练好的 PE-JEPA 和策略，额外训练两个 Transformer decoder：
 
-\[
+$$
 h_t\rightarrow20\times15\text{ local height map}
-\]
+$$
 
-\[
+$$
 z_t^d\rightarrow\text{input depth image}
-\]
+$$
 
 每个 decoder 使用 192 维 embedding、3 层和 6 个 attention heads。
 
@@ -812,11 +812,11 @@ Livox scan preprocessing
 - 对机器人世界模型，应同时编码外部观测和 proprioception，否则模型难以区分“地形变化”和“机器人自身姿态变化”。
 - action-conditioned latent prediction 比被动的下一帧预测更适合控制：
 
-  \[
+  $$
   (\text{当前观测},\text{历史动作})
   \rightarrow
   \text{未来任务表示}
-  \]
+  $$
 
 - 特权教师可以使用结构化 height map，部署学生只使用 JEPA hidden state，适合解决 sim-to-real 中的 observation gap。
 - 训练时加入与真实硬件一致的瞬时遮挡、扫描稀疏和传感器延迟，比只做高斯噪声增强更有针对性。
@@ -826,9 +826,9 @@ Livox scan preprocessing
 
 - 与显式 elevation mapping 比较：在相同传感器和同样计算预算下，比较局部高度误差、控制延迟、爬台阶成功率和长期漂移。
 - 与直接 depth reconstruction 比较：验证 latent prediction 是否真的比像素/深度重建更能提高遮挡和稀疏条件下的控制性能。
-- 与 no-action prediction 比较：去掉 (A_t)，检验动作条件是否真正改善未来地形动态预测和运动控制。
+- 与 no-action prediction 比较：去掉 $A_t$，检验动作条件是否真正改善未来地形动态预测和运动控制。
 - 与允许 PPO 更新 JEPA 的端到端版本比较，评估论文采用的 stop-gradient 解耦是提高稳定性还是牺牲了最终回报。
-- 对学生输入做逐项消融：只用 (O_t)、只用 (h_t)、使用 (O_t+h_t)，分析 JEPA hidden state 与本体感知的互补性。
+- 对学生输入做逐项消融：只用 $O_t$、只用 $h_t$、使用 $O_t+h_t$，分析 JEPA hidden state 与本体感知的互补性。
 - 把训练中的随机遮挡分布与真实传感器 cage 遮挡分布分开测试，判断 robustness 是来自真正的表示不变性还是数据增强匹配。
 
 ### 可作为反例或边界案例
