@@ -1,0 +1,535 @@
+                                                                JEPLO: Joint-Embedding Predictive Learning for
+                                                                      LiDAR-Based Legged Locomotion
+                                                                          Qihao Yuan, Yixuan Qiu, Ziyu Cao, Ming Cao, and Kailai Li
+
+
+                                            Abstract— Light detection and ranging (LiDAR) remains less
+                                         explored than RGB-D sensing for perceptive legged locomotion,
+                                         and existing LiDAR-based approaches often rely on explicit
+                                         mapping. We present JEPLO (Joint-Embedding Predictive
+                                         learning for legged LOcomotion), a single-stage learning frame-
+                                         work for mapping-free, LiDAR-based perceptive locomotion for
+arXiv:2609.15770v1 [cs.RO] 14 Sep 2026
+
+
+
+
+                                         legged robots. We introduce a proprio-exteroceptive JEPA (PE-
+                                         JEPA) world model to learn predictive egocentric terrain rep-
+                                         resentations from onboard observations, including raw LiDAR                         (a) Indoor environment testing and hardware setup.
+                                         scans. A concurrent JEPA-teacher-student (CJTS) pipeline is
+                                         further proposed to train a locomotion policy informed by JEPA
+                                         latent representations in simulation using deep reinforcement
+                                         learning with a simple reward formulation. The framework
+                                         achieves successful sim-to-real transfer, enabling omnidirec-
+                                         tional traversal of diverse terrains, including long staircases and
+                                         high boxes, with lightweight onboard computation. Evaluations
+                                         demonstrate greater robustness than existing perceptive loco-
+                                         motion frameworks, particularly under degraded perception
+                                         caused by occlusion, sparsity and noise. Further analysis
+                                         validates JEPLO’s ability to retain task-relevant information
+                                         under these challenging conditions. We open-source our imple-
+                                         mentation, experimental datasets, and hardware setup designs                                 (b) Outdoor environment testing.
+                                         at https://github.com/ASIG-X/JEPLO.
+                                                                                                                      Fig. 1: JEPLO enables mapping-free LiDAR-based percep-
+                                                                  I. I NTRODUCTION                                    tive locomotion onboard quadruped robots across diverse
+                                                                                                                      scenarios. Terrain height variations are 18 cm to 44 cm.
+                                            Perceptive locomotion enables legged robots to navi-
+                                         gate complex, unstructured environments, supporting a wide
+                                         range of applications, including exploration, search and                     be distilled into a single deployable policy [1]. However,
+                                         rescue, and industrial inspection [1]–[3]. Recent advances                   conventional two-stage training fixes the teacher’s behavior
+                                         in deep reinforcement learning (RL) have substantially im-                   without accounting for the student’s perceptual limitations
+                                         proved the ability of legged robots to traverse challenging                  during policy learning. The teacher may learn behaviors
+                                         terrain in real-world settings [4]–[6]. Such traversal relies on             that are difficult to reproduce under the student’s sensing
+                                         adaptive locomotion behaviors informed by egocentric per-                    constraints, such as occlusion and field-of-view (FoV) limits,
+                                         ception. Learning task-relevant terrain representations from                 hindering reliable imitation from onboard observations. RL-
+                                         raw sensory observations is therefore particularly important                 based student fine-tuning can mitigate this mismatch by
+                                         for learning robust locomotion policies.                                     allowing the policy to adapt to its own sensing conditions,
+                                            RGB-D cameras have been widely adopted for legged                         but adds training complexity and potential instability [1].
+                                         perceptive locomotion because they provide direct and struc-                    To learn complex motor skills in a single-stage manner,
+                                         tured depth measurements [4]–[7]. In this setting, a common                  concurrent teacher-student training was proposed to com-
+                                         approach to RL-based policy training of perceptive legged                    bine distillation with RL through encoder-level supervision,
+                                         skills is teacher-student distillation: a teacher is first trained           allowing teacher and student encoders to improve continu-
+                                         using privileged terrain information, typically a height map,                ously [8]. Several methods similarly train perception modules
+                                         and a student then learns to imitate the teacher using                       and locomotion policies concurrently [5], [6]. The perception
+                                         depth images and proprioceptive observations [4], [7]. This                  module learns through supervised or self-supervised objec-
+                                         strategy also allows multiple specialized teacher policies to                tives, providing explicit terrain estimates or latent features
+                                                                                                                      through height map reconstruction or world modeling [5],
+                                            Qihao Yuan, Yixuan Qiu, and Ming Cao are with the Faculty of Science
+                                         and Engineering, University of Groningen, The Netherlands. Ziyu Cao is
+                                                                                                                      [6], [9]. Meanwhile, the policy learns through RL, allowing
+                                         with the Department of Electrical Engineering, Linköping University, Swe-    perception and control to evolve together as the policy adapts
+                                         den. Kailai Li was with the Faculty of Science and Engineering, University   to the information available from its sensors.
+                                         of Groningen, and is now with the Department of Electrical Engineering,
+                                         Linköping University, Sweden. E-mails: {qihao.yuan, yixuan.qiu,                 Despite these advances, RGB-D cameras are susceptible
+                                         m.cao}@rug.nl,{ziyu.cao, kailai.li}@liu.se                                   to substantial noise and missing data under challenging light
+                                                                 Contributions
+                                                                    We propose JEPLO, a novel Joint-Embedding Predictive
+                                                                 learning framework for mapping-free, LiDAR-based LO-
+                                                                 comotion. A proprio-exteroceptive JEPA (PE-JEPA) world
+                                                                 model is proposed for predictive modeling of egocentric
+                                                                 terrain dynamics in embedding space for legged locomotion.
+                                                                 The resulting latent features inform an RL-based locomotion
+                                                                 policy trained in simulation through a single-stage concur-
+                                                                 rent JEPA-teacher-student (CJTS) pipeline. JEPLO enables
+   Fig. 2: JEPLO pipeline. Slashes denote stop-gradient.         traversal across diverse terrains, including long staircases
+                                                                 and high boxes, and demonstrates greater robustness to per-
+                                                                 ception artifacts than state-of-the-art perceptive locomotion
+conditions such as darkness. LiDAR offers an alternative         approaches. Our contributions are summarized as follows.
+with accurate, wide-range spatial perception and greater         • We develop PE-JEPA, the first JEPA-based framework for
+robustness to lighting variations [10]. However, individual         mapping-free perceptive locomotion using non-repetitive
+LiDAR scans can provide incomplete terrain coverage, while          LiDARs, jointly trained with an RL-based locomotion
+aggregating scans without compensating for sensor motion            policy through a single-stage CJTS pipeline. Successful
+can introduce severe geometric distortion. Many compact             sim-to-real transfer enables traversal of challenging terrain
+LiDAR sensors used on mobile robots employ non-repetitive,          with low onboard computational demands.
+irregular scan patterns with sparse per-frame coverage.          • Evaluations show that JEPLO outperforms state-of-the-art
+LiDAR-based locomotion systems therefore often rely on              baselines under occlusion, sparsity and noise, despite ir-
+explicit mapping using odometry or SLAM to construct                regular LiDAR scans. Latent analysis further validates that
+structured terrain maps [2], [3], [11], [12]. Such systems          its representations retain task-relevant terrain information
+incur additional computational overhead and system redun-           while reducing sensitivity to observation artifacts.
+dancy and can be sensitive to scene variations and perception    • We open-source the complete training and deployment im-
+degradation [1], [13]. These limitations motivate reactive          plementation, the MuJoCo validation environment, exper-
+perceptive locomotion via task-relevant terrain representation      imental datasets, and hardware setup designs, supporting
+that remains robust to LiDAR-specific sensing artifacts.            lightweight and robust legged autonomy.
+   Latent-space predictive world models offer a promising
+approach to learning robust egocentric scene representations                        II. S YSTEM P IPELINE
+by capturing scene dynamics through prediction in an embed-         As shown in Fig. 1-(a), a Livox Mid-360 is mounted
+ding space. In this context, Dreamer has been successfully       upside down on the front of a Unitree Go2 robot for
+combined with RL-based policy training for RGB-D-based           terrain observation. We crop its horizontal field of view
+perceptive locomotion [6], [14], reconstructing propriocep-      (FoV) to a forward-facing 120◦ sector and retain 50◦ of its
+tive and depth observations while predicting future latent       vertical FoV, thereby excluding the region occluded by the
+states to support locomotion control. However, real-world        computer mounted on the robot’s back. The robot tracks the
+                                                                                                cmd
+perceptive locomotion needs to contend with sensor noise,        commanded planar velocity vxy      and yaw rate ωzcmd , given
+failures, and, for many LiDARs, irregular observation struc-     LiDAR scans typically acquired at 20 Hz [2]. We construct
+tures. Explicit scene reconstruction may force the model to      a depth image dt by accumulating the latest five raw scans
+reproduce these artifacts, consuming network capacity and        (without motion undistortion) and projecting the points onto
+increasing sensitivity to information irrelevant to control.     a spherical grid covering the active FoV. With an angular
+   Recently, JEPA has emerged as an approach to addressing       resolution of 2◦ , the resulting 60 × 25 image stores the
+this limitation by predicting in an embedding space without      minimum point distance within each elevation-azimuth cell.
+explicitly reconstructing observations, enabling abstraction        As illustrated in Fig. 2, the proposed JEPLO combines
+from unnecessary pixel-level details [15], [16]. Its training    proprio-exteroceptive JEPA (PE-JEPA) world modeling with
+objective allows representations to suppress unpredictable       RL-based policy training through a concurrent JEPA-teacher-
+aspects of the input, such as random sensor artifacts. JEPA      student (CJTS) pipeline with separate optimization objec-
+has demonstrated the ability to capture semantic and spatial     tives. PPO optimizes the actor, critic, and privileged teacher
+structure in images, as well as physical state information and   encoders, while the student encoder learns to imitate the
+dynamics, with applications in video understanding, tabletop     teacher’s embeddings. Concurrently, PE-JEPA learns pre-
+robotic manipulation, and quadrotor control [15], [17]–[19].     dictive scene representations in latent space from sensor
+However, to the best of our knowledge, joint-embedding           observations, providing the student encoder with terrain
+predictive learning has not been investigated for perceptive     information for perceptive locomotion.
+locomotion in legged robots, where complex terrain contact          The JEPA encoders comprise an MLP that maps the
+interacts with evolving egocentric observations, particularly    proprioceptive history Ot to a latent zto ∈ R32 and a
+when using LiDARs with non-repetitive scan patterns.             Vision Transformer (ViT) that maps the depth history Dt
+      (a) Rough          (b) Discrete            (c) Boxes           (d) Steps            (e) Pyramid       (f) InvPyramid
+Fig. 3: Training terrains. Boxes reach 0.4 m in height. Steps have 0.1-0.5 m high increments. Stairs in (e-f) have 0.04-
+0.20 m rises and 0.25-0.35 m runs. Red and blue points show teacher height maps and student LiDAR scans, respectively.
+
+
+                                                                    Prediction loss: We train the proposed PE-JEPA world
+                                                                   model using a single-step latent prediction loss defined as
+           (a) Steps                  (b) InvPyramid                                          X−1 X
+                                                                                            TJEPA   Nenv
+                                                                                     1
+                                                                    Lpred =                                 o
+                                                                                                         ∥ẑt+1,n    o
+                                                                                                                  − zt+1,n ∥2
+Fig. 4: Random occlusion masks applied to LiDAR-derived                       (TJEPA − 1)Nenv t=1 n=1                         (1)
+depth images during training at time steps t and t + 1.                            d        d      2
+                                                                                                     
+                                                                              + ∥ẑt+1,n − zt+1,n ∥ .
+                                                                   Here, ∥ · ∥ denotes the Euclidean norm, TJEPA is the JEPA
+to a latent ztd ∈ R64 [20]. The history Ot comprises a
+                                                                   rollout length, and Nenv = 4096 is the number of parallel
+window of proprioceptive observations ot ∈ R45 , each
+                                                                   environments indexed by n.
+containing base roll-pitch rate ωxy , yaw rate ωz , projected
+                              cmd                                     Sketched Isotropic Gaussian Regularization (SIGReg) loss:
+gravity, velocity commands vxy     and ωzcmd , joint positions θ
+                                                                   The prediction loss alone allows trivially predictable latent
+and velocities θ̇, and the previous action at−1 . The depth        embeddings (e.g., constant values). To prevent representation
+ViT uses 8 × 4 patches, six layers, four attention heads,          collapse, we also apply the SIGReg loss to the proprioception
+and a 128-D embedding. The JEPA predictor includes a               and depth embeddings [17], [21]. For the proprioceptive and
+GRU with hidden state ht ∈ R512 informing the student              exteroceptive latents zto and ztd ∈ Rl , with l ∈ {32, 64},
+encoder. MLP prediction heads use this state and the policy        we construct a rollout tensor for either embedding as Z ∈
+action sequence to predict next-step latents. The MLP teacher      RTJEPA ×Nenv ×l . Its slice at time step t is denoted by Zt ∈
+encoder produces a 192-D embedding that serves as the              RNenv ×l . Further, we randomly sample M = 512 projection
+imitation target for the MLP student encoder. All MLPs in          directions u(1) , . . . , u(M ) ∈ Sl−1 on the unit hypersphere
+JEPA and the teacher-student encoders have three layers with       and project the embedding slice onto each direction, yielding
+hidden dimensions of 512 and 256. JEPA runs at 10 Hz, while
+                                                                         (m)
+the policy runs at 50 Hz [6].                                          qt      = Zt u(m) ∈ RNenv ,   with   m = 1, . . . , M .
+
+  III. J OINT-E MBEDDING P REDICTIVE L EARNING FOR                 This generates 1-D projections of the original embeddings
+           P ERCEPTIVE L EGGED L OCOMOTION                         along u(m) . We evaluate the Epps-Pulley test statistic T (·)
+                                                                   on the projected samples to measure their deviation from
+A. Proprio-Exteroceptive JEPA (PE-JEPA) World Modeling             the standard Gaussian distribution N (0, 1) [22]. Minimizing
+   As shown in Fig. 2, we introduce modality-specific en-          this statistic across the sampled directions encourages the
+coders, GRU memory, and two prediction heads within                joint embedding distribution to approach an isotropic Gaus-
+the JEPA architecture for legged perception, enabling joint        sian [23]. Therefore, we optimize the sum of Epps-Pulley
+prediction of future proprioceptive and LiDAR-derived depth        statistics over all M directions. Treating the time dimension
+embeddings. We collect proprioceptive observations ot and          TJEPA as the batch dimension, we define our SIGReg loss as
+depth observations dt over windows of length Ho and Hd ,                                              T     M
+                                                                                                       JEPA X
+                                                                                                1     X             (m) 
+respectively, forming the histories Ot := ot−Ho +1:t and
+                                                                                    
+                                                                            SIGReg Z =                          T qt        .
+Dt := dt−Hd +1:t [5]. We similarly define the action history                               TJEPA · M t=1 m=1
+as At := at−Ha +1:t . Given Ot , Dt , and At , we have               Final loss: We apply SIGReg to both the proprioceptive
+     Proprioception Encoder: zto = MLP Ot ,
+                                                                  embeddings Z o and LiDAR-derived exteroceptive embed-
+                                                                   dings Z d collected during rollout. Combining the prediction
+              Depth Encoder: ztd = ViT Dt ,
+                                               
+                                                                   and SIGReg losses, the final JEPA loss is
+                     Memory: ht = GRU zto , ztd , ht−1 ,
+                                                        
+                                                                      LJEPA = Lpred + λ SIGReg(Z o ) + SIGReg(Z d ) . (2)
+                                                                                                                      
+                                  o
+                                                     
+  Proprioception Pred. Head: ẑt+1    = MLP ht , At ,
+                                  d
+                                                                  The SIGReg weight λ = 0.1. By jointly learning the
+           Depth Pred. Head: ẑt+1    = MLP ht , At .
+                                                                   encoders and predictor, the model can learn representations
+Here, the proprioceptive, exteroceptive, and action history        that are less sensitive to noise, occlusion, and distortion in
+lengths are Ho = 10, Hd = 2, and Ha = 5, respectively.             depth images derived from irregular LiDAR scans.
+                                                                  It comprises velocity tracking rewards, regularization, and
+                                                                  other common terms, including a foot regulation reward
+                                                                  that encourages foot lifting. Compared with previous meth-
+   (a) Blob      (b) Cross         (c) Cut      (d) Stripe
+                                                                  ods [4], [6], our formulation includes neither terrain-specific
+                                                                  foot placement terms nor motion references.
+
+       (e) Masks of ratio 20%, 40%, 60%, and 80%.
+                                                                             TABLE I: Reward functions and weights.
+Fig. 5: LiDAR occlusion and mask patterns in evaluation.
+                                                                  Reward                                                                Weight
+
+                                                                  Linear velocity tracking: exp{−4∥vxy     cmd − v ∥2 }                 2.0
+                                                                                                                  xy
+                                                                  Angular velocity tracking: exp{−4(ωzcmd − ωz )2 }                     1.0
+                                                                  Linear velocity (z): vz2                        −2 × (1 − min(k/1500, 1))
+                                                                  Angular velocity (xy): ∥ωxy ∥2                                      −0.05
+                                                                  Joint acceleration: ∥θ̈∥2                                      −1 × 10−7
+                                                                  Joint power: |τ |⊤ |θ̇|                                        −2 × 10−5
+                                                                  Joint torques: ∥τ ∥ 2                                          −1 × 10−4
+                                                                  Base height: (hb − h∗b )2                          −1 − 9 × min(k/5000, 1)
+ Fig. 6: Success rates across mask ratios for box heights.        Action rate: ∥at − at−1 ∥2                                          −0.01
+                                                                  Action smoothness: ∥at − 2at−1 + at−2 ∥2                            −0.01
+                                                                                         P
+                                                                  Undesired contacts:            1[∥Fb ∥ > 5 N]                        −1.0
+B. Concurrent JEPA-Teacher-Student (CJTS) Training                                        Pb∈B u
+                                                                  Joint position limits:    [(θmin − θ)+ + (θ − θmax )+ ]              −2.0
+   Inspired by [8] in blind locomotion, we propose a concur-      Hip position:
+                                                                                 P
+                                                                                    |θhip − θhip,default |                            −0.05
+rent pipeline to jointly train PE-JEPA, a privileged teacher
+                                                                                         P
+                                                                  Thigh/calf position:     |θleg − θleg,default |                     −0.01
+encoder, and a deployable student encoder, with both en-          Feet regulation:
+                                                                                    P       f 2
+                                                                                       f ∥vxy ∥ exp{−hf /(0.025hb )}
+                                                                                                                      ∗               −0.05
+coders providing inputs to a shared actor π. This follows         Symbol explanation: hb denotes the base height, with target h∗b = 0.38 m.
+                                                                                        f
+  Teacher Encoder: zte = MLP Ot , mt , st ,                       For foot f , hf and vxy
+                                                 
+                                                                                            denote its height and planar velocity, respectively.
+                                                                  Fb denotes the contact-force vector for body b, and Bu is the set of bodies
+  Student Encoder: ẑte = MLP Ot , sg(ht ) ,
+                                                 
+                                                                  for which contact is undesired. 1[·] denotes the indicator function. Positive-
+                             ®                                    part operator (·)+ acts elementwise. k indicates the training iteration index.
+                               π ot , zte ,
+                                         
+                                                   teacher env.
+             Actor: at =
+                               π ot , sg(ẑte ) , student env.
+                                               
+
+             Critic: V Ot , mt , st .
+                                                                 C. Training setup
+                                                                     We train the policy on the terrains shown in Fig. 3.
+Here, sg denotes the stop-gradient operator. The teacher
+                                                                  For Rough, Discrete, Pyramid, and InvPyramid
+embedding zte is computed from the proprioceptive history
+                                                                  (inverted pyramid), we sample planar and yaw velocity
+Ot , local height scan mt , and privileged state st . The
+                                                                  commands independently. For Boxes and Steps, terrain-
+student embedding ẑte is computed from inputs available
+                                                                  dependent waypoints determine the body-frame direction of
+at deployment, namely the JEPA hidden state ht and the              cmd
+                                                                  vxy   , while the heading error relative to the next waypoint
+same proprioceptive history, and is supervised by the teacher
+                                                                  determines ωzcmd . During command resampling, we also ran-
+embedding. We train the actor, critic, and teacher encoder
+                                                                  domly activate an in-place rotation mode to expose the policy
+using standard PPO [24]. In student environments, the stu-
+                                                                  to diverse rotational scenarios. More detailed command-
+dent encoder learns to imitate the teacher embedding by
+                                                                  generation parameters are summarized in Tab. III.
+minimizing the MSE loss given by
+                                                                     We further apply domain randomization and sensor per-
+                              s
+                       T XNenv                                    turbations using the parameters summarized in Tab. IV.
+                 1    X
+                                 e         e    2
+        Ls =       s
+                               ẑt,n − sg(zt,n ) .                Additionally, we independently sample 0 to 2 geometric
+             T · Nenv t=1 n=1                                     occlusion masks (circles and rectangles) for each LiDAR-
+Here, T denotes the policy rollout length. The student            derived depth image randomly (Fig. 4), making these cor-
+embedding ẑte is detached at the actor input to prevent          ruptions temporally independent and unpredictable from pre-
+PPO gradients from reaching the student encoder. During           ceding frames. Under the latent prediction loss Lpred in (1),
+CTS training, JEPA is optimized solely through LJEPA in           encoding such transient corruptions can increase prediction
+(2), and its hidden state is detached at the student encoder      error, encouraging the encoder to preserve persistent scene
+input, preventing task gradients from affecting JEPA. At          geometry while suppressing corruption-specific features.
+deployment, we discard the teacher encoder and use only              As shown in Fig. 3, the teacher’s height map mt ∈ R300
+the student encoder, with exteroceptive terrain information       covers a 2.0 m × 1.5 m area centered on the robot at a
+provided entirely through the JEPA hidden state ht .              resolution of 0.1 m. The privileged state st ∈ R50 comprises
+   Rewards: Within the JEPA-informed teacher-student              planar and vertical base velocities vxy and vz , foot heights hf
+pipeline, we use a simple reward formulation, listed in Tab. I,   and contact states, a terrain-type indicator, body-contact force
+similar to that of prior work for legged blind locomotion [25].   vectors Fb indexed by b, joint torques τ , motor gains, ground
+Fig. 7: Locomotion across diverse terrains. (a) Omnidirectional stair traversal and in-place rotation on stairs with a 15 cm
+rise and 25 cm run. (b) Traversal of boxes up to 53 cm high, including angled approaches and consecutive climbs.
+
+
+friction and restitution, and payload. The policy outputs a       C. We retain CTS training across all methods to isolate the
+12-D joint-position action at for the onboard PD controller.      effect of world modeling and train each for 15000 iterations.
+                   s                 t
+   We allocate Nenv   = 1024 and Nenv   = 3072 environments
+to the student and teacher, respectively. To stabilize behavior   B. Results and discussion
+learning together with the proposed PE-JEPA, we gradually            Tab. II reports the mean and standard deviation of success
+introduce student environments through a curriculum. For          rates over 500 trials per method and occlusion condition for
+training iterations k < 5000, all environments use the teacher    each terrain, Stairs and Box. On stairs, JEPLO achieves
+branch for rollouts. From k = 5000 to k = 10000, we               the highest success rate under every condition, remaining
+                      s
+linearly increase Nenv   from 0 to 1024 and the weight of         close to its unoccluded (Standard) performance except
+the student PPO surrogate-loss term from 0 to 1. Training         under Cut. No-Prop is relatively insensitive to occlusion
+is conducted in IsaacLab [26], with Livox Mid-360 LiDAR           but performs worse overall, suggesting that proprioception
+scans simulated following [10]. We use the PPO implemen-          contributes to task performance. In contrast, No-Occ deteri-
+tation from RSL-RL [27], and the complete training process        orates sharply under all occlusion patterns, highlighting the
+takes about 12 hours on an NVIDIA RTX 6000 Pro GPU.               contribution of occlusion augmentation to robustness. PIE
+                                                                  and WMP also underperform JEPLO across all conditions,
+             IV. E VALUATION IN S IMULATION                       with their largest declines occurring under Cut. For boxes,
+A. Benchmark setup                                                JEPLO again achieves the highest success rate overall,
+                                                                  reaching 100% without occlusion. No-Prop, No-Occ, and
+   To evaluate JEPLO’s transfer beyond the training en-           PIE deteriorate sharply under every tested occlusion pattern.
+vironment, we develop a separate MuJoCo-based environ-            Notably, WMP performs worse without occlusion than under
+ment [28] with simulated LiDAR and perception degradation         any tested occlusion pattern. One possible explanation is
+scenarios. We consider two tasks, climbing a 0.5 m box            that reconstructing random occlusion patterns during training
+and traversing stairs with a rise of 0.2 m and a run of           makes it sensitive to the mismatch between clean evaluation
+0.3 m, corresponding to the highest terrain difficulty during     inputs and the occlusion-augmented training distribution.
+training. For stair traversal, we challenge the robots with
+randomly sampled robot headings that require ascent in            TABLE II: Benchmark success rates. Bold and underlined
+arbitrary directions. We evaluate four randomized occlusion       values indicate the best and second-best results, respectively.
+patterns, shown in Fig. 5-(a-d). Stripe resembles occlusion
+caused by the sensor-cage pillars on the real robot (Fig. 1).     Occlusion     JEPLO     No-Prop      No-Occ       PIE [5]     WMP [6]
+   We compare JEPLO with two ablations. No-Prop removes                              Stairs (rise: 0.2 m, run: 0.3 m)
+proprioception from the world model input, while No-Occ           Standard    59.2 ± 8.3 34.2 ± 6.1   34.2 ± 6.5   54.8 ± 6.4   57.8 ± 6.6
+removes occlusion augmentation during training (Fig. 4).          Blob        59.8 ± 5.6 36.2 ± 7.8   13.0 ± 4.1   55.4 ± 6.0   50.2 ± 6.2
+We also implement two baselines based on state-of-the-art         Cross       60.2 ± 5.5 42.8 ± 8.1   14.8 ± 4.4   49.6 ± 5.4   41.0 ± 7.1
+                                                                  Cut         39.6 ± 7.4 37.4 ± 7.0   16.4 ± 6.1   23.2 ± 5.3   31.4 ± 6.6
+perceptive locomotion approaches from prior work. (1) PIE:        Stripe      62.6 ± 8.4 36.6 ± 4.7   11.0 ± 3.3   53.6 ± 5.9   52.4 ± 6.1
+we replace PE-JEPA with an estimator from [5] that learns                                  Box (height: 0.5 m)
+implicit-explicit features, reconstructs terrain height maps,
+                                                                  Standard    100 ± 0.0 99.4 ± 1.3    95.0 ± 1.4   56.2 ± 7.9    7.8 ± 3.2
+and predicts proprioception. (2) WMP: we replace PE-JEPA          Blob        57.6 ± 9.1 8.8 ± 3.8    12.2 ± 5.5    6.0 ± 3.5   33.6 ± 7.0
+with DreamerV3 [14] following [6], which reconstructs depth       Cross       50.2 ± 9.6 7.4 ± 3.4    5.8 ± 4.8     4.0 ± 1.9   30.8 ± 4.7
+and proprioceptive observations and predicts future latent        Cut         20.0 ± 5.3 11.4 ± 5.6   3.4 ± 2.8     1.2 ± 1.4   15.0 ± 5.1
+                                                                  Stripe      63.4 ± 4.2 12.4 ± 4.8    2.6 ± 1.6   4.6 ± 3.0    30.8 ± 4.8
+states. Both baselines follow the training setup in Sec. III-
+                                                                      Fig. 10: Robust locomotion under LiDAR occlusion.
+
+
+
+
+   Fig. 8: Gait analysis for climbing a 53 cm-high box.
+                                                                          1 frame            3 frames           5 frames
+                                                                         Fig. 11: Depth images of sparse LiDAR scans.
+
+
+                                                                   outdoor environments, including long staircases (over 7.5 m)
+                                                                   and steps of varying geometries.
+                                                                      We further evaluate JEPLO’s robustness to real-world
+        Fig. 9: Box and stair climbing in darkness.                sensing degradation on the 34 cm-high box and the stairs
+                                                                   shown in Fig. 7. For occlusion, we apply cross patterns
+   Discussion: We further evaluate robustness to random            using tape, as shown in Fig. 10. For sparsity, we reduce the
+scan masking at ratios from 20% to 80% in LiDAR-derived            number of accumulated LiDAR frames from the default five
+depth images, as depicted in Fig. 5-(e), using Box terrains        to one. Fig. 11 compares depth images generated from one,
+of heights from 20 cm to 50 cm. As shown in Fig. 6, JEPLO          three, and five frames, illustrating how fewer accumulated
+exhibits the least performance degradation as the mask ratio       frames reduce spatial coverage under the non-repetitive scan
+increases, with a larger advantage over other methods for          pattern. The robot successfully traverses both terrain types
+higher boxes. This trend is consistent with greater reliance       under these degraded sensing conditions.
+on perception when climbing higher boxes.                             Runtime efficiency: We profile JEPLO on the robot’s Jet-
+                                                                   son during a typical perceptive locomotion task, measuring
+             V. R EAL -W ORLD E XPERIMENTS                         average CPU utilization of 12.4% relative to a single core (12
+                                                                   cores available), memory usage of 1.84 GB, and GPU utiliza-
+   As shown in Fig. 1-(a), we equip a Unitree Go2                  tion of 7.35%. These results highlight JEPLO’s lightweight
+quadrupedal robot with an NVIDIA Jetson AGX Orin                   architecture, enabling onboard perceptive locomotion with
+(64 GB) and a Livox Mid-360 LiDAR. A perception process            low computational and memory demands.
+receives point clouds from the Livox driver, accumulates              JEPLO dataset: To support the legged robotics commu-
+typically five successive scans, and projects them into depth      nity, we publicly release a dataset recorded during our ex-
+images for publication. Our MuJoCo-based evaluation envi-          periments comprising five indoor sequences and three mixed
+ronment uses the same pipeline, enabling seamless sim-to-          indoor-outdoor sequences, with complete proprioceptive and
+sim validation and facilitating sim-to-real transfer. A separate   exteroceptive recordings. Indoor ground-truth 6-DoF poses
+control process receives these depth images and controls the       are recorded at 100 Hz in a 10 m × 4 m test area using eight
+robot, running the policy at 50 Hz and the JEPA module at          Qualisys Miqus M3 motion capture cameras.
+10 Hz. We use ZeroMQ1 for inter-process communication
+and export the models to ONNX Runtime for TensorRT-                                  VI. L ATENT A NALYSIS
+accelerated onboard inference. No SLAM or odometry sys-                To quantify the sensitivity of the learned depth repre-
+tem is required during deployment in velocity tracking.            sentations to perception degradation, we randomly sample
+   As shown in Fig. 7-(a), JEPLO enables omnidirectional           1000 depth frames from each of Rough, Steps, Boxes,
+stair traversal at approximately 1 m/s and in-place rotation.      and InvPyramid (Fig. 3). For each frame, we vary the
+Fig. 7-(b) further demonstrates climbing boxes up to 53 cm         pixel mask ratio pmask ∈ [0, 1] and compute the relative
+high, including consecutive and angled jumps. Fig. 8 visu-         latent distance between the masked depth latent z d (pmask ) ∈
+alizes the gait pattern during high-box climbing, showing          R64 and its unoccluded counterpart z d (0) as ∥z d (pmask ) −
+natural gait coordination and transitions achieved with a          z d (0)∥/∥z d (0)∥. Fig. 13 shows similar increases in rela-
+simple reward formulation. JEPLO also enables LiDAR-               tive latent distance across all four terrains, suggesting that
+based box and stair climbing in darkness, as shown in Fig. 9.      sensitivity to pixel masking is largely consistent across
+In the environment shown in Fig. 1-(a), JEPLO completes            terrain types. For a representative frame, Fig. 14 illustrates
+five consecutive back-and-forth traversals over boxes and up       latent representation variations induced by masking, with
+and down stairs without failure. The system also adapts to         pronounced deviations from standard representation at 75%.
+                                                                       To examine collective latent behavior under perception
+  1 https://zeromq.org.                                            degradation, we visualize the depth latents ztd and JEPA
+   Fig. 12: Imagined future depth images and height maps compared with ground truth over Box and Steps terrains.
+
+
+
+
+   (a) Rough     (b) Steps      (c) Boxes (d) InvPyr.
+Fig. 13: Relative depth latent distances under increasing scan                    (a) Exteroceptive latents ztd
+masking over diverse terrains.
+
+
+
+
+                                                                                   (b) JEPA hidden states ht
+                                                                 Fig. 15: t-SNE latent visualization under masks for Steps
+                                                                 (purple), Rough (blue), and Stairs (green).
+
+
+Fig. 14: Latent representations from unoccluded (red) and                             VII. C ONCLUSION
+25%-100% masked (blue) scans in Steps.                              We presented JEPLO, a framework for mapping-free,
+                                                                 LiDAR-based perceptive locomotion that combines a
+hidden states ht using t-SNE, mapping representations from       proprio-exteroceptive JEPA (PE-JEPA) world model with
+degraded frames into reference embeddings constructed from       RL-based policy learning through a single-stage concurrent
+clean observations [29]. At scan masking ratios pmask ∈          JEPA-teacher-student (CJTS) pipeline. By predicting in em-
+{30%, 60%, 90%}, masked representations are positioned           bedding space without explicit observation reconstruction,
+relative to their clean references while the reference coordi-   PE-JEPA learns terrain representations that inform robust lo-
+nates remain fixed. For JEPA hidden states, we apply mask-       comotion with a simple reward formulation. Simulation and
+ing from the start of each episode to account for the GRU’s      real-world evaluations demonstrated omnidirectional traver-
+recurrent memory. As shown in Fig. 15, masked samples            sal over diverse terrains and resilience to LiDAR occlusion
+largely remain near their clean neighborhoods at 30% and         and sparsity. Latent analysis further showed retention of task-
+60% masking, while pronounced deviations emerge at 90%.          relevant terrain information and predictive dynamics under
+These results provide qualitative evidence of representation     degraded perception. These results support joint-embedding
+robustness under perception degradation.                         predictive learning as a promising approach to lightweight
+   Latent decoding: To examine the task-relevant information     and resilient legged autonomy.
+retained by the learned representations, we freeze the trained
+                                                                                          APPENDIX
+PE-JEPA world model and policy and train two separate
+Transformer decoders to reconstruct the 20 × 15 local height     A. Training settings and domain randomization
+map from the JEPA hidden state ht and the input depth              We use three command modes. Direct mode samples
+image from the depth latent ztd . Each decoder uses a 192-D      velocity commands for Rough, Discrete, Pyramid, and
+embedding, three layers, and six attention heads. Starting       InvPyramid, together with the in-place Rotation mode.
+from the hidden state at time t, we roll out the frozen          Waypoint mode guides the robot through successive way-
+PE-JEPA autoregressively using recorded policy actions and       points on Boxes and Steps to encourage terrain inter-
+decode the predicted representations over 10 steps at 0.1 s      action. Parameters for command generation and domain
+intervals. As shown by the decoded depth and height maps         randomizations are listed in Tab. III and Tab. IV, respectively.
+in Fig. 12, PE-JEPA accurately predicts climbing timing and
+terrain interaction without further sensor input, demonstrat-                      ACKNOWLEDGMENT
+ing its capacity to model task-relevant terrain dynamics.          This paper uses ChatGPT for editing and debugging code.
+       TABLE III: Parameters for command generation.                           [9] R. Yu, Q. Wang, H. Li, Z. Jun, Z. Wang, J. Wu, and Q. Zhu,
+                                                                                   “START: Traversing sparse footholds with terrain reconstruction,”
+ Mode       Parameter                    Value                                     IEEE Robotics and Automation Letters, vol. 11, no. 2, pp. 2194–2201,
+ All        Resampling (Hz)              0.25                                      2026.
+                                                                              [10] Q. Yuan, Z. Cao, M. Cao, and K. Li, “REASAN: Learning reactive
+            vxcmd (m/s)                  [−1, −0.5] ∪ [0.5, 1] , pnz = 0.9         safe navigation for legged robots,” arXiv preprint arXiv:2512.09537,
+ Direct     vycmd (m/s)                  [−1, −0.5] ∪ [0.5, 1] , pnz = 0.75        2025.
+            ωzcmd (rad/s)                [−2, 2] , pnz = 0.5                  [11] Y. Chen, J. Ma, Z. Luo, Y. Han, Y. Dong, B. Xu, and P. Lu, “Learning
+                                                                                   autonomous and safe quadruped traversal of complex terrains using
+          Speed (m/s)                    [0.5, 1] , pnz = 0.95                     multi-layer elevation maps,” IEEE Robotics and Automation Letters,
+ Waypoint Yaw rate clip (rad/s)          [−1, 1]                                   vol. 10, no. 10, pp. 9606–9613, 2025.
+          Distance threshold (m)         0.5                                  [12] Z. Cao, W. Talbot, and K. Li, “RESPLE: Recursive spline estimation
+            Sampling prob.               0.2 (iteration ≥ 1000)                    for LiDAR-based odometry,” IEEE Robotics and Automation Letters,
+ Rotation    cmd (m/s)
+            vxy                          0                                         vol. 10, no. 10, pp. 10 666–10 673, 2025.
+                                                                              [13] T. Miki, L. Wellhausen, R. Grandia, F. Jenelten, T. Homberger, and
+            ωzcmd (rad/s)                [−2, 2]
+                                                                                   M. Hutter, “Elevation mapping for locomotion and navigation using
+Commands are sampled uniformly over the specified ranges, with pnz                 GPU,” in 2022 IEEE/RSJ International Conference on Intelligent
+denoting the sampling probability; otherwise, they are set to zero.                Robots and Systems, 2022, pp. 2273–2280.
+                                                                              [14] D. Hafner, J. Pasukonis, J. Ba, and T. Lillicrap, “Mastering diverse
+                                                                                   control tasks through world models,” Nature, vol. 640, no. 8059, pp.
+       TABLE IV: Parameters for domain randomization.                              647–653, 2025.
+                                                                              [15] M. Assran, Q. Duval, I. Misra, P. Bojanowski, P. Vincent, M. Rabbat,
+ Domain      Parameter                              Range                          Y. LeCun, and N. Ballas, “Self-supervised learning from images
+                                                                                   with a joint-embedding predictive architecture,” in 2023 IEEE/CVF
+             Mass offset (kg)                       Base: [−2.0, 5.0]
+                                                                                   Conference on Computer Vision and Pattern Recognition (CVPR),
+             Base-CoM offset (m)                    x, y, z ∈ [−0.03, 0.03]
+                                                                                   2023, pp. 15 619–15 629.
+             Friction                               [0, 2.0]
+ Dynamics                                                                     [16] M. Assran, A. Bardes, D. Fan, Q. Garrido, R. Howes, M. Muckley,
+             Restitution                            [0, 0.5]
+                                                                                   A. Rizvi, C. Roberts, K. Sinha, A. Zholus, et al., “V-JEPA 2:
+             Initial joint-pos. scale               [0.5, 1.5]
+                                                                                   Self-supervised video models enable understanding, prediction and
+                                                    ∆vxy ∈ [−0.4, 0.4]2            planning,” arXiv preprint arXiv:2506.09985, 2025.
+             Linear & angular push (0.25 Hz)
+                                                    ∆ωxy ∈ [−0.6, 0.6]2       [17] L. Maes, Q. L. Lidec, D. Scieur, Y. LeCun, and R. Balestriero,
+             (m/s, rad/s)
+                                                    ∆ωz ∈ [−0.6, 0.6]              “LeWorldModel: Stable end-to-end joint-embedding predictive archi-
+             Kp (N · m/rad)                         [21, 39]                       tecture from pixels,” arXiv preprint arXiv:2603.19312, 2026.
+             Kd (N · m · s/rad)                     [0.7, 1.3]                [18] J. Sun, W. Zhang, Z. Qi, S. Ren, Z. Liu, H. Zhu, G. Sun, X. Jin, and
+ Motor                                                                             Z. Chen, “VLA-JEPA: Enhancing vision-language-action model with
+             Zero-position offset (rad)             [−0.035, 0.035]
+             Action delay (ms)                      0 − 20                         latent world model,” arXiv preprint arXiv:2602.10098, 2026.
+                                                                              [19] P. Rao, W. Zhang, R. Balestriero, Y. LeCun, and G. Loianno, “Sky-
+             Angular velocity (rad/s)               [−0.2, 0.2]                    JEPA: Learning long-horizon world models for zero-shot sim-to-real
+ Proprio.    Projected gravity                      [−0.05, 0.05]                  control of quadrotors,” arXiv preprint arXiv:2606.23444, 2026.
+ noise       Joint-position (rad)                   [−0.01, 0.01]             [20] A. Dosovitskiy, L. Beyer, A. Kolesnikov, D. Weissenborn, X. Zhai,
+             Joint-velocity (rad/s)                 [−0.2, 0.2]                    T. Unterthiner, M. Dehghani, M. Minderer, G. Heigold, S. Gelly,
+             Origin drift per axis (m)              [−0.03, 0.03]                  J. Uszkoreit, and N. Houlsby, “An image is worth 16x16 words: Trans-
+                                                                                   formers for image recognition at scale,” in International Conference
+ LiDAR       Range noise (m)                        N (0, 0.0052 )
+                                                                                   on Learning Representations, 2021.
+             Depth delay (s)                        0.1
+                                                                              [21] R. Balestriero and Y. LeCun, “LeJEPA: Provable and scalable
+                                                                                   self-supervised learning without the heuristics,” arXiv preprint
+                                                                                   arXiv:2511.08544, 2025.
+                                                                              [22] T. W. Epps and L. B. Pulley, “A test for normality based on the
+                              R EFERENCES                                          empirical characteristic function,” Biometrika, vol. 70, no. 3, pp. 723–
+                                                                                   726, 1983.
+ [1] N. Rudin, J. He, J. Aurand, and M. Hutter, “Parkour in the wild:
+                                                                              [23] H. Cramér and H. Wold, “Some theorems on distribution functions,”
+     Learning a general and extensible agile locomotion policy using multi-
+                                                                                   Journal of the London Mathematical Society, vol. s1-11, no. 4, pp.
+     expert distillation and RL fine-tuning,” The International Journal of
+                                                                                   290–294, 1936.
+     Robotics Research, vol. 0, no. 0, p. 02783649261455067, 2026.
+                                                                              [24] J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov,
+ [2] D. Hoeller, N. Rudin, D. Sako, and M. Hutter, “ANYmal parkour:                “Proximal policy optimization algorithms,” arXiv preprint
+     Learning agile navigation for quadrupedal robots,” Science Robotics,          arXiv:1707.06347, 2017.
+     vol. 9, no. 88, p. eadi7566, 2024.                                       [25] T. Wu, H. Guo, Y. Wang, J. Yang, X. Sui, J. Xie, X. Chen, Z. Liu,
+ [3] T. Miki, J. Lee, J. Hwangbo, L. Wellhausen, V. Koltun, and M. Hutter,         and X. Lan, “Toward reliable sim-to-real predictability for MoE-based
+     “Learning robust perceptive locomotion for quadrupedal robots in the          robust quadrupedal locomotion,” in Proceedings of Robotics: Science
+     wild,” Science Robotics, vol. 7, no. 62, p. eabk2822, 2022.                   and Systems, 2026.
+ [4] X. Cheng, K. Shi, A. Agarwal, and D. Pathak, “Extreme parkour with       [26] M. Mittal, P. Roth, J. Tigue, A. Richard, O. Zhang, P. Du, A. Serrano-
+     legged robots,” in 2024 IEEE International Conference on Robotics             Munoz, X. Yao, R. Zurbrügg, N. Rudin, et al., “Isaac Lab: A gpu-
+     and Automation (ICRA), 2024, pp. 11 443–11 450.                               accelerated simulation framework for multi-modal robot learning,”
+ [5] S. Luo, S. Li, R. Yu, Z. Wang, J. Wu, and Q. Zhu, “PIE: Parkour with          arXiv preprint arXiv:2511.04831, 2025.
+     implicit-explicit learning framework for legged robots,” IEEE Robotics   [27] C. Schwarke, M. Mittal, N. Rudin, D. Hoeller, and M. Hutter,
+     and Automation Letters, vol. 9, no. 11, pp. 9986–9993, 2024.                  “RSL-RL: A learning library for robotics research,” arXiv preprint
+ [6] H. Lai, J. Cao, J. Xu, H. Wu, Y. Lin, T. Kong, Y. Yu, and W. Zhang,           arXiv:2509.10771, 2025.
+     “World model-based perception for visual legged locomotion,” in 2025     [28] E. Todorov, T. Erez, and Y. Tassa, “MuJoCo: A physics engine for
+     IEEE International Conference on Robotics and Automation (ICRA),              model-based control,” in 2012 IEEE/RSJ International Conference on
+     2025, pp. 11 531–11 537.                                                      Intelligent Robots and Systems, 2012, pp. 5026–5033.
+ [7] A. Agarwal, A. Kumar, J. Malik, and D. Pathak, “Legged locomotion        [29] P. G. Poličar, M. Stražar, and B. Zupan, “openTSNE: A modular
+     in challenging terrains using egocentric vision,” in Conference on            python library for t-SNE dimensionality reduction and embedding,”
+     Robot Learning (CoRL), 2023, pp. 403–415.                                     Journal of Statistical Software, vol. 109, no. 3, p. 1–30, 2024.
+ [8] H. Wang, H. Luo, W. Zhang, and H. Chen, “CTS: Concurrent teacher-
+     student reinforcement learning for legged locomotion,” IEEE Robotics
+     and Automation Letters, vol. 9, no. 11, pp. 9191–9198, 2024.
+
