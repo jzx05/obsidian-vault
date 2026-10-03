@@ -86,24 +86,24 @@ JEPLO 试图学习一个面向控制的隐式表示，重点不在于完整重�
 
 JEPA 的基本思路不是预测下一帧完整深度图，而是预测下一帧观测经过编码器后的 latent：
 
-\[
+$$
 z_t^o = f_o(O_t), \qquad z_t^d=f_d(D_t)
-\]
+$$
 
-\[
-\hat z_{t+1}^o,\hat z_{t+1}^d
-   =g(h_t,A_t)
-\]
+$$
+\hat z_{t+1}^o = g_o(h_t,A_t), \qquad
+\hat z_{t+1}^d = g_d(h_t,A_t)
+$$
 
 其中：
 
-- (O_t)：本体感知历史；
-- (D_t)：LiDAR 深度历史；
-- (A_t)：动作历史；
-- (z_t^o)：本体感知 latent；
-- (z_t^d)：外部 LiDAR 感知 latent；
-- (h_t)：GRU 记忆状态；
-- (hat z_{t+1}^o,hat z_{t+1}^d)：预测的未来 latent。
+- $O_t$：本体感知历史；
+- $D_t$：LiDAR 深度历史；
+- $A_t$：动作历史；
+- $z_t^o$：本体感知 latent；
+- $z_t^d$：外部 LiDAR 感知 latent；
+- $h_t$：GRU 记忆状态；
+- $\hat z_{t+1}^o,\hat z_{t+1}^d$：预测的下一时刻 latent。
 
 论文的隐含假设是：对运动控制而言，预测任务相关的抽象表示比逐点重建未来深度图更合适，也更容易忽略 LiDAR 的偶然噪声、遮挡和不规则扫描。
 
@@ -151,18 +151,18 @@ CJTS 控制训练
 
 因此，球面投影后的深度图大小为：
 
-\[
+$$
 \frac{120^\circ}{2^\circ}\times
 \frac{50^\circ}{2^\circ}=60\times25
-\]
+$$
 
 每个 elevation-azimuth 网格存储该角度单元内的最小点距离。输入深度图来自最近 5 个原始 LiDAR scan 的累积，且不做运动去畸变。
 
 策略跟踪：
 
-\[
+$$
 v_{xy}^{cmd},\qquad \omega_z^{cmd}
-\]
+$$
 
 即平面速度和偏航角速度指令。策略运行在 50 Hz，JEPA 运行在 10 Hz。
 
@@ -172,116 +172,118 @@ v_{xy}^{cmd},\qquad \omega_z^{cmd}
 
 本体感知、LiDAR 深度和动作分别使用不同历史窗口：
 
-\[
+$$
 O_t=o_{t-H_o+1:t},\qquad H_o=10
-\]
+$$
 
-\[
+$$
 D_t=d_{t-H_d+1:t},\qquad H_d=2
-\]
+$$
 
-\[
+$$
 A_t=a_{t-H_a+1:t},\qquad H_a=5
-\]
+$$
 
-本体感知向量 (o_tin\mathbb R^{45}) 包含：
+本体感知向量 $o_t\in\mathbb R^{45}$ 包含：
 
-- base roll-pitch rate (omega_{xy})；
-- yaw rate (omega_z)；
+- base roll-pitch rate $\omega_{xy}$；
+- yaw rate $\omega_z$；
 - projected gravity；
-- 期望平面速度 (v_{xy}^{cmd})；
-- 期望偏航角速度 (omega_z^{cmd})；
-- 关节位置 (	heta)；
-- 关节速度 (dot\theta)；
-- 上一时刻动作 (a_{t-1})。
+- 期望平面速度 $v_{xy}^{cmd}$；
+- 期望偏航角速度 $\omega_z^{cmd}$；
+- 关节位置 $\theta$；
+- 关节速度 $\dot\theta$；
+- 上一时刻动作 $a_{t-1}$。
 
 编码器和记忆模块为：
 
-\[
+$$
 z_t^o=\operatorname{MLP}(O_t)
-\]
+$$
 
-\[
+$$
 z_t^d=\operatorname{ViT}(D_t)
-\]
+$$
 
-\[
+$$
 h_t=\operatorname{GRU}(z_t^o,z_t^d,h_{t-1})
-\]
+$$
 
 Depth ViT 使用：
 
-- (8\times4) patches；
+- patch 大小为 $8\times4$；
 - 6 个 Transformer layers；
 - 4 个 attention heads；
 - 128 维 embedding。
 
 JEPA 预测头利用 GRU 状态和动作历史预测下一时刻 latent：
 
-\[
-\hat z_{t+1}^o=\operatorname{MLP}(h_t,A_t)
-\]
+$$
+\hat z_{t+1}^o=\operatorname{MLP}_o(h_t,A_t)
+$$
 
-\[
-\hat z_{t+1}^d=\operatorname{MLP}(h_t,A_t)
-\]
+$$
+\hat z_{t+1}^d=\operatorname{MLP}_d(h_t,A_t)
+$$
 
 其重要含义是：未来观测不是只由地形决定，也由机器人将采取的动作决定。机器人向前走、左转或原地旋转时，下一时刻 LiDAR 看到的区域不同，因此需要学习 action-conditioned prediction。
 
 ### B. JEPA 预测损失
 
-在 (T_{JEPA}) 个时间步和 (N_{env}=4096) 个并行环境上，作者使用单步 latent prediction loss：
+在 $T_{\mathrm{JEPA}}$ 个时间步和 $N_{\mathrm{env}}=4096$ 个并行环境上，作者使用单步 latent prediction loss：
 
-\[
+$$
 \mathcal L_{pred}
 =
-\frac{1}{(T_{JEPA}-1)N_{env}}
-\sum_{t=1}^{T_{JEPA}-1}
-\sum_{n=1}^{N_{env}}
+\frac{1}{(T_{\mathrm{JEPA}}-1)N_{\mathrm{env}}}
+\sum_{t=1}^{T_{\mathrm{JEPA}}-1}
+\sum_{n=1}^{N_{\mathrm{env}}}
 \left(
 \left\|\hat z^o_{t+1,n}-z^o_{t+1,n}\right\|_2^2
 +
 \left\|\hat z^d_{t+1,n}-z^d_{t+1,n}\right\|_2^2
 \right)
-\]
+$$
 
-这里不是预测原始 (o_{t+1}) 或 (d_{t+1})，而是让预测 latent 接近真实下一时刻观测编码出的 latent。
+这里不是预测原始 $o_{t+1}$ 或 $d_{t+1}$，而是让预测 latent 接近真实下一时刻观测编码出的 latent。
 
 ### C. SIGReg 防止表示坍塌
 
-单独使用 (mathcal L_{pred}) 可能产生常数 latent：
+单独使用 $\mathcal L_{\mathrm{pred}}$ 可能产生常数 latent：
 
-\[
+$$
 z_t^o=c_o,\qquad z_t^d=c_d
-\]
+$$
 
 这样预测器也输出同一个常数，表面上预测误差很小，但表示没有任何地形和运动信息。
 
 为此，作者对本体和深度 latent 使用 SIGReg（Sketched Isotropic Gaussian Regularization）。对 latent rollout tensor：
 
-\[
-Z\in\mathbb R^{T_{JEPA}\times N_{env}\times l}
-\]
+$$
+Z\in\mathbb R^{T_{\mathrm{JEPA}}\times N_{\mathrm{env}}\times l},
+\qquad l\in\{32,64\}
+$$
 
-随机采样 (M=512) 个单位球面方向 (u^{(m)})，并做一维投影：
+随机采样 $M=512$ 个单位球面方向 $u^{(1)},\ldots,u^{(M)}\in\mathbb S^{l-1}$，并做一维投影：
 
-\[
-q_t^{(m)}=Z_tu^{(m)}
-\]
+$$
+q_t^{(m)}=Z_tu^{(m)}\in\mathbb R^{N_{\mathrm{env}}},
+\qquad m=1,\ldots,M
+$$
 
-再用 Epps-Pulley 统计量 (T(q_t^{(m)})) 衡量投影分布与标准高斯 (mathcal N(0,1)) 的差异：
+再用 Epps-Pulley 统计量 $\mathcal T(q_t^{(m)})$ 衡量投影分布与标准高斯 $\mathcal N(0,1)$ 的差异：
 
-\[
+$$
 \operatorname{SIGReg}(Z)
 =
-\frac{1}{T_{JEPA}M}
-\sum_{t=1}^{T_{JEPA}}
+\frac{1}{T_{\mathrm{JEPA}}M}
+\sum_{t=1}^{T_{\mathrm{JEPA}}}
 \sum_{m=1}^{M}T(q_t^{(m)})
-\]
+$$
 
 最终 PE-JEPA 损失为：
 
-\[
+$$
 \mathcal L_{JEPA}
 =
 \mathcal L_{pred}
@@ -290,87 +292,92 @@ q_t^{(m)}=Z_tu^{(m)}
 \operatorname{SIGReg}(Z^o)+
 \operatorname{SIGReg}(Z^d)
 \right]
-\]
+$$
 
-其中：
+其中 $\lambda=0.1$。注意，$\lambda$ 同时乘在本体和 LiDAR 两项 SIGReg 上。
 
-\[
-\lambda=0.1
-\]
-
-直观上，(mathcal L_{pred}) 要求表示可预测，SIGReg 要求表示不要塌缩为常数，两者共同构成世界模型训练目标。
+直观上，$\mathcal L_{\mathrm{pred}}$ 要求表示可预测，SIGReg 要求表示不要塌缩为常数，两者共同构成世界模型训练目标。
 
 ### D. CJTS 教师-学生控制训练
 
 教师编码器：
 
-\[
+$$
 z_t^e=\operatorname{MLP}(O_t,m_t,s_t)
-\]
+$$
 
 其中：
 
-- (m_t)：局部高度扫描；
-- (s_t)：特权状态。
+- $m_t$：局部高度扫描；
+- $s_t$：特权状态。
 
 学生编码器：
 
-\[
+$$
 \hat z_t^e
 =
 \operatorname{MLP}\left(O_t,\operatorname{sg}(h_t)\right)
-\]
+$$
 
-学生不能访问 (m_t) 和 (s_t)，只能用部署可获得的 (O_t) 与 JEPA hidden state (h_t)。
+学生不能访问 $m_t$ 和 $s_t$，只能用部署可获得的 $O_t$ 与 JEPA hidden state $h_t$。
 
 共享 actor 在两类环境中分别接收：
 
-\[
+$$
 a_t=\pi(o_t,z_t^e),\qquad \text{teacher environment}
-\]
+$$
 
-\[
+$$
 a_t=\pi\left(o_t,\operatorname{sg}(\hat z_t^e)\right),
 \qquad \text{student environment}
-\]
+$$
 
 critic 使用特权输入：
 
-\[
+$$
 V=V(O_t,m_t,s_t)
-\]
+$$
 
 学生模仿教师的损失是：
 
-\[
+$$
 \mathcal L_s
 =
-\frac{1}{T N_{env}^s}
-\sum_{t=1}^{T}\sum_{n=1}^{N_{env}^s}
+\frac{1}{T\,N_{\mathrm{env}}^s}
+\sum_{t=1}^{T}\sum_{n=1}^{N_{\mathrm{env}}^s}
 \left\|
 \hat z_{t,n}^e-\operatorname{sg}(z_{t,n}^e)
 \right\|_2^2
-\]
+$$
 
-stop-gradient 的三个位置各自有清晰作用：
+停止梯度的位置对应不同的优化边界：
 
-- (operatorname{sg}(z_t^e))：学生损失不更新教师目标；
-- (operatorname{sg}(h_t))：学生损失不更新 JEPA；
-- actor 输入处的 (operatorname{sg}(\hat z_t^e))：PPO 不直接更新学生编码器。
+- 学生损失中的 $\operatorname{sg}(z_t^e)$：教师 embedding 作为固定目标，不由 $\mathcal L_s$ 更新；
+- 学生输入中的 $\operatorname{sg}(h_t)$：$\mathcal L_s$ 不回传到 JEPA；
+- actor 输入中的 $\operatorname{sg}(\hat z_t^e)$：PPO 梯度不回传到学生编码器。
+
+令学生参数为 $\phi_s$、教师参数为 $\phi_t$、JEPA 参数为 $\theta_J$，则梯度路径为：
+
+$$
+\nabla_{\phi_s}\mathcal L_s\ne0,\qquad
+\nabla_{\phi_t}\mathcal L_s=0,\qquad
+\nabla_{\theta_J}\mathcal L_s=0,\qquad
+\nabla_{\phi_s}\mathcal L_{\mathrm{PPO}}=0.
+$$
 
 因此训练分工为：
 
-\[
-\mathcal L_{JEPA}\rightarrow\text{JEPA}
-\]
+$$
+\mathcal L_{\mathrm{JEPA}}\longrightarrow\text{JEPA}
+$$
 
-\[
-\mathcal L_s\rightarrow\text{Student Encoder}
-\]
+$$
+\mathcal L_s\longrightarrow\text{Student Encoder}
+$$
 
-\[
-\mathcal L_{PPO}\rightarrow\text{Actor, Critic, Teacher Encoder}
-\]
+$$
+\mathcal L_{\mathrm{PPO}}\longrightarrow\text{Actor, Critic, Teacher Encoder}
+$$
 
 这种解耦保护了 JEPA 的世界建模目标，也避免学生通过修改 JEPA 表示来投机降低蒸馏损失。
 
@@ -407,9 +414,9 @@ LiDAR + proprioception
 
 其中，机身目标高度为：
 
-\[
-h_b^*=0.38\ \mathrm m
-\]
+$$
+h_b^*=0.38\ \mathrm{m}
+$$
 
 论文的设计选择是：让感知表示通过控制回报间接学会任务相关性，而不是把高度图重建精度本身作为最终控制目标。
 
@@ -418,7 +425,7 @@ h_b^*=0.38\ \mathrm m
 ### 地形和命令
 
 - Rough、Discrete、Pyramid、InvPyramid：独立采样平面速度和 yaw 速度命令；
-- Boxes、Steps：根据 terrain-dependent waypoint 生成身体坐标系下的 (v_{xy}^{cmd})，根据 waypoint heading error 生成 (omega_z^{cmd})；
+- Boxes、Steps：根据 terrain-dependent waypoint 生成身体坐标系下的 $v_{xy}^{cmd}$，根据 waypoint heading error 生成 $\omega_z^{cmd}$；
 - 随机激活 in-place rotation，使机器人学习原地转向。
 
 命令每 0.25 Hz 重采样。Direct mode 中，平面速度主要从非零区间采样，yaw 速度从 ([-2,2]) rad/s 采样；Waypoint mode 的速度约为 0.5 到 1 m/s。
@@ -435,8 +442,8 @@ h_b^*=0.38\ \mathrm m
 
 电机随机化包括：
 
-- (K_p)；
-- (K_d)；
+- $K_p$；
+- $K_d$；
 - 关节零位偏移；
 - 0 到 20 ms 动作延迟。
 
