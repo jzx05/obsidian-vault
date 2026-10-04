@@ -1,0 +1,118 @@
+{"kind":"deck","id":"pr/s0wrpb","name":"Deck"}
+{"kind":"layout","layoutId":"1f3790a7-ab9f-4564-9207-cc0ac90a6f1d","name":"Master","type":"master"}
+{"kind":"layout","layoutId":"7ef315aa-b3f6-4ee8-8a90-983fe8b27eb1","name":"Title Slide","type":"title"}
+{"kind":"slide","id":"sl/nkw69p","slide":1,"title":"面向自动驾驶的视觉-语言-动作模型综述","textShapes":2}
+{"kind":"textbox","id":"sh/cbitovyp","slide":1,"text":"面向自动驾驶的视觉-语言-动作模型综述","textPreview":"面向自动驾驶的视觉-语言-动作模型综述","textChars":19,"textLines":1,"bbox":[76,242,1080,48]}
+{"kind":"textbox","id":"sh/dcbux0fa","slide":1,"text":"中文复刻版｜视觉-语言-动作模型与自动驾驶","textPreview":"中文复刻版｜视觉-语言-动作模型与自动驾驶","textChars":21,"textLines":1,"bbox":[76,565,1120,48]}
+{"kind":"image","id":"im/6hkf6hkv","slide":1,"name":"","alt":"原始 PDF 第 1 页","bbox":[0,0,1280,720]}
+{"kind":"notes","id":"nt/nkw69p","slide":1,"text":"标题：面向自动驾驶的视觉-语言-动作模型综述。\n作者：Sicong Jiang、Zilin Huang、Kangan Qian、Ziang Luo、Tianze Zhu、Yihong Tang、Menglin Kong 等。\n单位：McGill University、清华大学、小米、威斯康星大学麦迪逊分校、明尼苏达大学双城分校。\n说明：带星号的作者为共同贡献者。"}
+{"kind":"slide","id":"sl/rftqua","slide":2,"title":"目录","textShapes":2}
+{"kind":"shape","id":"sh/u9k329gr","slide":2,"bbox":[42,88,1110,52]}
+{"kind":"textbox","id":"sh/vat4behc","slide":2,"text":"目录","textPreview":"目录","textChars":2,"textLines":1,"bbox":[54,92,1085,44]}
+{"kind":"shape","id":"sh/4zml8jyt","slide":2,"bbox":[44,650,1110,50]}
+{"kind":"textbox","id":"sh/50vmhoze","slide":2,"text":"中文要点：内容分为七部分：问题背景、VLA4AD 架构、模型进展、数据集与基准、训练评估、挑战与未来方向、结论。","textPreview":"中文要点：内容分为七部分：问题背景、VLA4AD 架构、模型进展、数据集与基准、训练评估、挑战与未来方向、结论。","textChars":56,"textLines":1,"bbox":[58,653,1080,44]}
+{"kind":"image","id":"im/cbitony5","slide":2,"name":"","alt":"原始 PDF 第 2 页","bbox":[0,0,1280,720]}
+{"kind":"notes","id":"nt/rftqua","slide":2,"text":"目录：1. 从端到端自动驾驶走向 VLA4AD；2. VLA4AD 架构；3. VLA4AD 模型进展；4. 数据集与基准；5. 训练与评估；6. 挑战与未来方向；7. 结论。"}
+{"kind":"slide","id":"sl/14ca2i","slide":3,"title":"从端到端自动驾驶走向 VLA4AD","textShapes":2}
+{"kind":"shape","id":"sh/hgby147a","slide":3,"bbox":[42,88,1110,52]}
+{"kind":"textbox","id":"sh/wf2hsz6p","slide":3,"text":"从端到端自动驾驶走向 VLA4AD","textPreview":"从端到端自动驾驶走向 VLA4AD","textChars":17,"textLines":1,"bbox":[54,92,1085,44]}
+{"kind":"shape","id":"sh/jitg3e5g","slide":3,"bbox":[44,650,1110,50]}
+{"kind":"textbox","id":"sh/ihkzu9ov","slide":3,"text":"中文要点：端到端模型简化了流水线，但黑盒、长尾脆弱且缺少自然语言接口。","textPreview":"中文要点：端到端模型简化了流水线，但黑盒、长尾脆弱且缺少自然语言接口。","textChars":35,"textLines":1,"bbox":[58,653,1080,44]}
+{"kind":"image","id":"im/rql0vu5g","slide":3,"name":"","alt":"原始 PDF 第 3 页","bbox":[0,0,1280,720]}
+{"kind":"notes","id":"nt/14ca2i","slide":3,"text":"端到端自动驾驶：一个神经网络把原始传感器直接映射为转向和制动，移除了手工设计的感知与规划模块。优点是流水线更简单、可进行整体优化。缺点是黑盒难审计、面对长尾事件较脆弱，而且没有自然语言接口，因此难以解释决策或遵循用户指令。"}
+{"kind":"slide","id":"sl/opsojq","slide":4,"title":"视觉-语言模型：从解释走向交互","textShapes":2}
+{"kind":"shape","id":"sh/98761gji","slide":4,"bbox":[42,88,1110,52]}
+{"kind":"textbox","id":"sh/87ypsbix","slide":4,"text":"视觉-语言模型：从解释走向交互","textPreview":"视觉-语言模型：从解释走向交互","textChars":15,"textLines":1,"bbox":[54,92,1085,44]}
+{"kind":"shape","id":"sh/vupo3618","slide":4,"bbox":[44,650,1110,50]}
+{"kind":"textbox","id":"sh/utg7ul0n","slide":4,"text":"中文要点：VLM 融合视觉编码器与大语言模型，能描述场景并回答问题，但仍存在动作鸿沟。","textPreview":"中文要点：VLM 融合视觉编码器与大语言模型，能描述场景并回答问题，但仍存在动作鸿沟。","textChars":43,"textLines":1,"bbox":[58,653,1080,44]}
+{"kind":"image","id":"im/fmhsbyhk","slide":4,"name":"","alt":"原始 PDF 第 4 页","bbox":[0,0,1280,720]}
+{"kind":"notes","id":"nt/opsojq","slide":4,"text":"视觉-语言自动驾驶模型：融合视觉编码器与大语言模型，用于场景描述、问答和高层机动决策。优点是能零样本处理罕见目标，并提供人类可读的解释。局限包括动作鸿沟、推理延迟、空间感知不足以及语言模型幻觉风险。这是迈向可交互、可解释驾驶系统的第一步。"}
+{"kind":"slide","id":"sl/l6ytvg","slide":5,"title":"VLA4AD：把视觉、语言与动作统一起来","textShapes":2}
+{"kind":"shape","id":"sh/h8fa9gnu","slide":5,"bbox":[42,88,1110,52]}
+{"kind":"textbox","id":"sh/w7690bm9","slide":5,"text":"VLA4AD：把视觉、语言与动作统一起来","textPreview":"VLA4AD：把视觉、语言与动作统一起来","textChars":20,"textLines":1,"bbox":[54,92,1085,44]}
+{"kind":"shape","id":"sh/juhsbq5k","slide":5,"bbox":[44,650,1110,50]}
+{"kind":"textbox","id":"sh/i98r2l4f","slide":5,"text":"中文要点：统一策略把多模态输入直接连接到轨迹/控制输出，并同时给出文字理由。","textPreview":"中文要点：统一策略把多模态输入直接连接到轨迹/控制输出，并同时给出文字理由。","textChars":38,"textLines":1,"bbox":[58,653,1080,44]}
+{"kind":"image","id":"im/b2xsr2x0","slide":5,"name":"","alt":"原始 PDF 第 5 页","bbox":[0,0,1280,720]}
+{"kind":"notes","id":"nt/l6ytvg","slide":5,"text":"视觉-语言-动作自动驾驶模型：由多模态编码器、语言 token 和动作头组成统一策略。输出包括驾驶轨迹或控制信号，以及配套的文字理由。优势是统一视觉-语言-动作系统，支持自由形式的指令跟随与思维链推理，并改善对角落场景的鲁棒性。开放问题包括运行时延迟和三模态数据稀缺。"}
+{"kind":"slide","id":"sl/cwem29","slide":6,"title":"VLA4AD 架构：输入与输出范式","textShapes":2}
+{"kind":"shape","id":"sh/y9wzmdkf","slide":6,"bbox":[42,88,1110,52]}
+{"kind":"textbox","id":"sh/za50fi10","slide":6,"text":"VLA4AD 架构：输入与输出范式","textPreview":"VLA4AD 架构：输入与输出范式","textChars":17,"textLines":1,"bbox":[54,92,1085,44]}
+{"kind":"shape","id":"sh/8zehsn2x","slide":6,"bbox":[44,650,1110,50]}
+{"kind":"textbox","id":"sh/907ilsj2","slide":6,"text":"中文要点：输入包含相机、LiDAR/雷达和语言指令；输出覆盖低层控制、未来轨迹与决策解释。","textPreview":"中文要点：输入包含相机、LiDAR/雷达和语言指令；输出覆盖低层控制、未来轨迹与决策解释。","textChars":45,"textLines":1,"bbox":[58,653,1080,44]}
+{"kind":"image","id":"im/4vihcjql","slide":6,"name":"","alt":"原始 PDF 第 6 页","bbox":[0,0,1280,720]}
+{"kind":"notes","id":"nt/cwem29","slide":6,"text":"多模态输入：视觉相机用于捕捉动态场景；LiDAR 与雷达提供精确的三维结构和速度；语言命令与问答定义高层用户意图。输出：低层控制动作，包括直接转向和油门信号；轨迹规划，即未来路点序列；以及与动作结合的解释，为决策提供理由。"}
+{"kind":"slide","id":"sl/74igjy","slide":7,"title":"VLA4AD 架构：核心模块","textShapes":2}
+{"kind":"shape","id":"sh/f69szepg","slide":7,"bbox":[42,88,1110,52]}
+{"kind":"textbox","id":"sh/u50r69ov","slide":7,"text":"VLA4AD 架构：核心模块","textPreview":"VLA4AD 架构：核心模块","textChars":14,"textLines":1,"bbox":[54,92,1085,44]}
+{"kind":"shape","id":"sh/pcba5o7i","slide":7,"bbox":[44,650,1110,50]}
+{"kind":"textbox","id":"sh/4b2tcj6x","slide":7,"text":"中文要点：视觉编码器负责特征提取与 BEV/LiDAR 融合，语言处理器负责任务理解，动作解码器生成轨迹与控制。","textPreview":"中文要点：视觉编码器负责特征提取与 BEV/LiDAR 融合，语言处理器负责任务理解，动作解码器生成轨迹与控制。","textChars":56,"textLines":1,"bbox":[58,653,1080,44]}
+{"kind":"image","id":"im/xwfqxc3m","slide":7,"name":"","alt":"原始 PDF 第 7 页","bbox":[0,0,1280,720]}
+{"kind":"notes","id":"nt/74igjy","slide":7,"text":"视觉编码器：常用自监督骨干包括 DINOv2 与 CLIP，也会进行 BEV 投影和 LiDAR 融合。语言处理器：使用经过任务微调的 LLaMA、Qwen、Vicuna、GPT 等大语言模型，并通过 LoRA 等模型优化方法降低计算开销。动作解码器：采用自回归 token 或扩散式规划器，并以分层控制器把高层决策连接到 PID/MPC。"}
+{"kind":"slide","id":"sl/suf2m6","slide":8,"title":"VLA4AD 模型进展：四个关键阶段","textShapes":2}
+{"kind":"shape","id":"sh/cni5wra1","slide":8,"bbox":[42,88,1110,52]}
+{"kind":"textbox","id":"sh/xorm5wbm","slide":8,"text":"VLA4AD 模型进展：四个关键阶段","textPreview":"VLA4AD 模型进展：四个关键阶段","textChars":18,"textLines":1,"bbox":[54,92,1085,44]}
+{"kind":"shape","id":"sh/yp0ny1s7","slide":8,"bbox":[44,650,1110,50]}
+{"kind":"textbox","id":"sh/zqt4r6ts","slide":8,"text":"中文要点：研究路径从被动解释器发展到模块化 VLA、端到端 VLA，再到具备推理能力的 VLA 智能体。","textPreview":"中文要点：研究路径从被动解释器发展到模块化 VLA、端到端 VLA，再到具备推理能力的 VLA 智能体。","textChars":52,"textLines":1,"bbox":[58,653,1080,44]}
+{"kind":"image","id":"im/ad03ul87","slide":8,"name":"","alt":"原始 PDF 第 8 页","bbox":[0,0,1280,720]}
+{"kind":"notes","id":"nt/suf2m6","slide":8,"text":"四个阶段：1. VLM 作为驾驶解释器，只输出场景描述和问答；2. 模块化 VLA，把语言作为中间表示并连接动作头；3. 端到端 VLA，直接从多模态输入生成动作；4. 增强推理的 VLA，引入推理模型和工具使用智能体，在行动前进行更长期的推理。整体趋势是从被动解释走向主动推理。"}
+{"kind":"slide","id":"sl/qlrl3l","slide":9,"title":"代表性模型：从解释器到模块化 VLA","textShapes":2}
+{"kind":"shape","id":"sh/dc7y9ova","slide":9,"bbox":[42,88,1110,52]}
+{"kind":"textbox","id":"sh/cbyx03up","slide":9,"text":"代表性模型：从解释器到模块化 VLA","textPreview":"代表性模型：从解释器到模块化 VLA","textChars":18,"textLines":1,"bbox":[54,92,1085,44]}
+{"kind":"shape","id":"sh/3m5w3ed8","slide":9,"bbox":[44,650,1110,50]}
+{"kind":"textbox","id":"sh/2lwfu9cn","slide":9,"text":"中文要点：DriveGPT4 代表解释型模型；CoVLA-Agent 与 SafeAuto 让语言进入规划闭环，但多阶段结构会带来延迟和级联故障。","textPreview":"中文要点：DriveGPT4 代表解释型模型；CoVLA-Agent 与 SafeAuto 让语言进入规划闭环，但多阶段结构会带来延迟和级联故障。","textChars":73,"textLines":1,"bbox":[58,653,1080,44]}
+{"kind":"image","id":"im/ze58rih0","slide":9,"name":"","alt":"原始 PDF 第 9 页","bbox":[0,0,1280,720]}
+{"kind":"notes","id":"nt/qlrl3l","slide":9,"text":"代表性模型：DriveGPT4 属于 Pre-VLA，冻结的语言模型在事后描述场景或机动意图，语言只是被动叠加，容易产生语义鸿沟和幻觉。CoVLA-Agent、SafeAuto 属于模块化 VLA，语言成为规划中的主动中间表示，并常用符号规则进行校验。局限是多阶段流水线会增加延迟，并可能在模块边界发生级联故障。"}
+{"kind":"slide","id":"sl/5bjd9x","slide":10,"title":"代表性模型：端到端 VLA 与推理增强 VLA","textShapes":2}
+{"kind":"shape","id":"sh/1gjm14f6","slide":10,"bbox":[42,88,1110,52]}
+{"kind":"textbox","id":"sh/0fql8ze1","slide":10,"text":"代表性模型：端到端 VLA 与推理增强 VLA","textPreview":"代表性模型：端到端 VLA 与推理增强 VLA","textChars":23,"textLines":1,"bbox":[54,92,1085,44]}
+{"kind":"shape","id":"sh/n2143edc","slide":10,"bbox":[44,650,1110,50]}
+{"kind":"textbox","id":"sh/mhs3a9wr","slide":10,"text":"中文要点：EMMA 走向统一端到端网络；ORION、AutoVLA 把长期推理和自适应思维链放进控制回路。","textPreview":"中文要点：EMMA 走向统一端到端网络；ORION、AutoVLA 把长期推理和自适应思维链放进控制回路。","textChars":53,"textLines":1,"bbox":[58,653,1080,44]}
+{"kind":"image","id":"im/7etgri5w","slide":10,"name":"","alt":"原始 PDF 第 10 页","bbox":[0,0,1280,720]}
+{"kind":"notes","id":"nt/5bjd9x","slide":10,"text":"端到端 VLA（如 EMMA）：单一统一网络把多模态传感器输入直接映射为控制动作或轨迹，反应速度快，但在长时域推理和复杂多步规划上仍有困难。推理增强 VLA（如 ORION、AutoVLA）：让语言模型成为控制回路的中心，在行动前进行长期记忆与思维链推理，显示出较好的长期推理和交互潜力，但推理延迟可能成为问题。"}
+{"kind":"slide","id":"sl/4pzwqo","slide":11,"title":"主流 VLA4AD 模型结构","textShapes":2}
+{"kind":"shape","id":"sh/srqpw7mx","slide":11,"bbox":[42,88,1110,52]}
+{"kind":"textbox","id":"sh/dczqpc3i","slide":11,"text":"主流 VLA4AD 模型结构","textPreview":"主流 VLA4AD 模型结构","textChars":14,"textLines":1,"bbox":[54,92,1085,44]}
+{"kind":"shape","id":"sh/ed87yh4n","slide":11,"bbox":[44,650,1110,50]}
+{"kind":"textbox","id":"sh/feh8r2l8","slide":11,"text":"中文要点：表格对比 2023–2025 年代表模型的传感器输入、数据集、视觉/语言骨干、输出类型与研究重点。","textPreview":"中文要点：表格对比 2023–2025 年代表模型的传感器输入、数据集、视觉/语言骨干、输出类型与研究重点。","textChars":54,"textLines":1,"bbox":[58,653,1080,44]}
+{"kind":"image","id":"im/25kz61c3","slide":11,"name":"","alt":"原始 PDF 第 11 页","bbox":[0,0,1280,720]}
+{"kind":"notes","id":"nt/4pzwqo","slide":11,"text":"表 1 汇总 2023–2025 年的 VLA4AD 模型。传感器输入：Single 表示单个前视摄像头，Multi 表示多视角摄像头，State 表示车辆状态及其他传感器输入。输出：LLC 表示低层控制，Traj. 表示未来轨迹，Multi. 表示感知、预测或规划等多任务输出。表中模型包括 DriveGPT-4、ADriver-I、RAG-Driver、EMMA、CoVLA-Agent、OpenDriveVLA、ORION、DriveMoE、VaVIM、DiffVLA、LangCoop、SimLingo、SafeAuto、Impromptu-VLA 和 AutoVLA。"}
+{"kind":"slide","id":"sl/cunymz","slide":12,"title":"数据集与基准","textShapes":2}
+{"kind":"shape","id":"sh/r6147a90","slide":12,"bbox":[42,88,1110,52]}
+{"kind":"textbox","id":"sh/q5sne58f","slide":12,"text":"数据集与基准","textPreview":"数据集与基准","textChars":6,"textLines":1,"bbox":[54,92,1085,44]}
+{"kind":"shape","id":"sh/lc36dk72","slide":12,"bbox":[44,650,1110,50]}
+{"kind":"textbox","id":"sh/0bu5kzqh","slide":12,"text":"中文要点：高质量、多样化的数据集是 VLA 研究的基础，覆盖真实世界多传感器数据、长尾安全场景与细粒度推理标注。","textPreview":"中文要点：高质量、多样化的数据集是 VLA 研究的基础，覆盖真实世界多传感器数据、长尾安全场景与细粒度推理标注。","textChars":56,"textLines":1,"bbox":[58,653,1080,44]}
+{"kind":"image","id":"im/xo3y5s3y","slide":12,"name":"","alt":"原始 PDF 第 12 页","bbox":[0,0,1280,720]}
+{"kind":"notes","id":"nt/cunymz","slide":12,"text":"大型真实世界数据（如 nuScenes、BDD-X）提供丰富的多传感器信息与人类驾驶解释。关键场景和安全测试（如 Impromptu VLA、Bench2Drive）聚焦长尾和边界情况，这些情况对安全至关重要。细粒度推理数据（如 Reason2Drive、DriveLM）提供结构化语言标注，用于训练模型的复杂推理能力。"}
+{"kind":"slide","id":"sl/g9kgbu","slide":13,"title":"训练与评估：训练范式","textShapes":2}
+{"kind":"shape","id":"sh/sjy9o3ax","slide":13,"bbox":[42,88,1110,52]}
+{"kind":"textbox","id":"sh/tk7ax8ri","slide":13,"text":"训练与评估：训练范式","textPreview":"训练与评估：训练范式","textChars":10,"textLines":1,"bbox":[54,92,1085,44]}
+{"kind":"shape","id":"sh/itwritsv","slide":13,"bbox":[44,650,1110,50]}
+{"kind":"textbox","id":"sh/jupsrytg","slide":13,"text":"中文要点：训练通常经历预训练、三模态监督微调，再用强化学习针对角落场景进行优化。","textPreview":"中文要点：训练通常经历预训练、三模态监督微调，再用强化学习针对角落场景进行优化。","textChars":40,"textLines":1,"bbox":[58,653,1080,44]}
+{"kind":"image","id":"im/ql0ze9ob","slide":13,"name":"","alt":"原始 PDF 第 13 页","bbox":[0,0,1280,720]}
+{"kind":"notes","id":"nt/g9kgbu","slide":13,"text":"训练范式：1. 预训练，在图像-文本语料上训练视觉与语言骨干；2. 微调，使用图像、文本和控制信号进行三模态模仿学习或监督微调；3. 增强，在角落场景上进行强化学习微调。"}
+{"kind":"slide","id":"sl/jdfw3w","slide":14,"title":"训练与评估：评价指标","textShapes":2}
+{"kind":"shape","id":"sh/cf2t0f2x","slide":14,"bbox":[42,88,1110,52]}
+{"kind":"textbox","id":"sh/dgvatk3i","slide":14,"text":"训练与评估：评价指标","textPreview":"训练与评估：评价指标","textChars":10,"textLines":1,"bbox":[54,92,1085,44]}
+{"kind":"shape","id":"sh/yh4b2pk3","slide":14,"bbox":[44,650,1110,50]}
+{"kind":"textbox","id":"sh/zidsvulo","slide":14,"text":"中文要点：驾驶指标关注闭环成功率、违规与延迟；语言指标关注描述质量和思维链一致性；压力测试覆盖噪声、对抗提示与分布外天气。","textPreview":"中文要点：驾驶指标关注闭环成功率、违规与延迟；语言指标关注描述质量和思维链一致性；压力测试覆盖噪声、对抗提示与分布外天气。","textChars":61,"textLines":1,"bbox":[58,653,1080,44]}
+{"kind":"image","id":"im/uhsv6tw7","slide":14,"name":"","alt":"原始 PDF 第 14 页","bbox":[0,0,1280,720]}
+{"kind":"notes","id":"nt/jdfw3w","slide":14,"text":"驾驶指标：闭环成功率、违规次数和推理延迟。语言指标：BLEU/CIDEr（NuInteract）以及思维链一致性（Reason2Drive）。鲁棒性压力因素：传感器噪声、对抗性提示和分布外天气（DriveBench）。"}
+{"kind":"slide","id":"sl/ik1o0h","slide":15,"title":"挑战与未来方向","textShapes":2}
+{"kind":"shape","id":"sh/t4jqlkv2","slide":15,"bbox":[42,88,1110,52]}
+{"kind":"textbox","id":"sh/sjapcfuh","slide":15,"text":"挑战与未来方向","textPreview":"挑战与未来方向","textChars":7,"textLines":1,"bbox":[54,92,1085,44]}
+{"kind":"shape","id":"sh/jeh8fqd0","slide":15,"bbox":[44,650,1110,50]}
+{"kind":"textbox","id":"sh/id876lcf","slide":15,"text":"中文要点：核心挑战是可靠性、实时性和三模态数据瓶颈；未来方向包括基础驾驶模型、神经符号安全与车队级持续学习。","textPreview":"中文要点：核心挑战是可靠性、实时性和三模态数据瓶颈；未来方向包括基础驾驶模型、神经符号安全与车队级持续学习。","textChars":54,"textLines":1,"bbox":[58,653,1080,44]}
+{"kind":"image","id":"im/nulk76p4","slide":15,"name":"","alt":"原始 PDF 第 15 页","bbox":[0,0,1280,720]}
+{"kind":"notes","id":"nt/ik1o0h","slide":15,"text":"开放挑战：鲁棒性与可靠性，如何抑制语言模型幻觉并在传感器损坏和语言噪声下保持稳定；实时性能，如何让十亿参数模型在车载硬件上达到至少 30 Hz，可采用量化、蒸馏和 MoE；数据瓶颈，高质量、大规模视觉-语言-动作数据仍然稀缺。未来方向：自监督、多传感器基础驾驶模型；结合神经灵活性与可验证逻辑安全内核的神经符号安全；车辆共享新风险知识的车队级持续学习。"}
+{"kind":"slide","id":"sl/5rai5s","slide":16,"title":"结论：VLA4AD 综述要点","textShapes":2}
+{"kind":"shape","id":"sh/uh4fm5wv","slide":16,"bbox":[42,88,1110,52]}
+{"kind":"textbox","id":"sh/fidgfadg","slide":16,"text":"结论：VLA4AD 综述要点","textPreview":"结论：VLA4AD 综述要点","textChars":14,"textLines":1,"bbox":[54,92,1085,44]}
+{"kind":"shape","id":"sh/4n6xsfex","slide":16,"bbox":[44,650,1110,50]}
+{"kind":"textbox","id":"sh/pofylkvi","slide":16,"text":"中文要点：VLA4AD 正在闭合感知-语言-动作回路，但仍需解决 30 Hz 实时性、形式化安全验证、长尾泛化与角落场景鲁棒性。","textPreview":"中文要点：VLA4AD 正在闭合感知-语言-动作回路，但仍需解决 30 Hz 实时性、形式化安全验证、长尾泛化与角落场景鲁棒性。","textChars":64,"textLines":1,"bbox":[58,653,1080,44]}
+{"kind":"image","id":"im/oru9c3q1","slide":16,"name":"","alt":"原始 PDF 第 16 页","bbox":[0,0,1280,720]}
+{"kind":"notes","id":"nt/5rai5s","slide":16,"text":"综述覆盖：这是首个从输入、核心架构和输出组织 VLA4AD 领域的综合综述。自动驾驶范式经历了从经典端到端流水线到集成式 VLA 系统的转变。VLA4AD 可分为四个阶段：Pre-VLA 解释器、模块化 VLA4AD、端到端 VLA4AD、推理增强 VLA4AD，每一步都进一步闭合感知-语言-动作回路。数据基础依赖多传感器、语言驱动的数据集与基准。关键障碍包括低于 30 Hz 的运行时、形式化安全验证、长尾泛化与角落场景鲁棒性。下一步需要统一评测套件、可扩展记忆与因果推理，以及车队级持续学习。"}
+{"kind":"slide","id":"sl/nelx21","slide":17,"title":"感谢聆听","textShapes":2}
+{"kind":"textbox","id":"sh/9cbqpg3m","slide":17,"text":"感谢聆听","textPreview":"感谢聆听","textChars":4,"textLines":1,"bbox":[380,310,520,58]}
+{"kind":"textbox","id":"sh/ob2pgbm1","slide":17,"text":"感谢聆听｜中文复刻版","textPreview":"感谢聆听｜中文复刻版","textChars":10,"textLines":1,"bbox":[360,560,570,38]}
+{"kind":"image","id":"im/zu1wni5w","slide":17,"name":"","alt":"原始 PDF 第 17 页","bbox":[0,0,1280,720]}
+{"kind":"notes","id":"nt/nelx21","slide":17,"text":"感谢聆听。联系人：sicong.jiang@mail.mcgill.ca；lijun.sun@mcgill.ca。右下角保留原稿中的 Survey GitHub Repo 二维码。"}
