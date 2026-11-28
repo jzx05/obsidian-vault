@@ -277,16 +277,16 @@ return torch.sigmoid((normalized_error - 1.0) / self._termination_softness)
 
 公开仓库**不是论文实验配置的原样快照**，跑之前要注意下表这些差异：
 
-| 项 | 论文 | 代码 `main@5fb9229` |
-|---|---|---|
-| 采集时动作噪声 | $\mathcal N(0,0.1^2)$，仅用于拓宽 WM 的拟合范围，论文说"可选" | 已删除（`7e94b07 Drop the action noise in data collection`） |
-| WM 损失 | 式 (1)：状态 + 奖励 + 观测 + BCE 终止，"各头可学可解析，解析头不计损失" | 奖励、观测、终止**全部解析**，只剩状态损失（Bryson 加权） |
-| Actor 输入 | 带噪 proprio，取**最近 10 帧** | 默认 `actor_obs="rep_state"`、`history_length=1`；部署配置要手动设成 `--runner.actor-obs proprio --runner.history-length 10` |
-| 优化器 | Adam；学习率在 250k 步内 cosine 衰减到 0.03×，共训 320k 步 | 隐藏层用 Muon，其余用 Adam；未见学习率调度；`max_iterations=1e6` |
-| 想象 rollout 精度 | 图 5(a) 用 TF32 测速 | Dynamics 与 actor 改为 bf16（`d88804a`） |
-| 速度接口 | 主推 **RL 编码器**：独立的速度奖励和跌倒终止（表 A.6）；编码器为 MLP(256,256)，还会读入历史特征；decoder 停梯度 | 只实现了**蒸馏版**：velocity 槽也用动作跟踪奖励；编码器与 motion 同尺寸，只输入 3 维指令；默认 `slot_mix` 里 velocity=0 |
-| 速度指令范围 | vx∈[-1.5,2]，vy∈±1.32，ωz∈±3.35 | (-1.5,1.5)、(-0.5,0.5)、(-3.14,3.14) |
-| 默认数据 | BONES-SEED 129,514 条 | `lafan_run1_subject5` 单条 |
+| 项             | 论文                                                                       | 代码 `main@5fb9229`                                                                                               |
+| ------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| 采集时动作噪声       | $\mathcal N(0,0.1^2)$，仅用于拓宽 WM 的拟合范围，论文说"可选"                             | 已删除（`7e94b07 Drop the action noise in data collection`）                                                         |
+| WM 损失         | 式 (1)：状态 + 奖励 + 观测 + BCE 终止，"各头可学可解析，解析头不计损失"                            | 奖励、观测、终止**全部解析**，只剩状态损失（Bryson 加权）                                                                              |
+| Actor 输入      | 带噪 proprio，取**最近 10 帧**                                                  | 默认 `actor_obs="rep_state"`、`history_length=1`；部署配置要手动设成 `--runner.actor-obs proprio --runner.history-length 10` |
+| 优化器           | Adam；学习率在 250k 步内 cosine 衰减到 0.03×，共训 320k 步                             | 隐藏层用 Muon，其余用 Adam；未见学习率调度；`max_iterations=1e6`                                                                 |
+| 想象 rollout 精度 | 图 5(a) 用 TF32 测速                                                         | Dynamics 与 actor 改为 bf16（`d88804a`）                                                                             |
+| 速度接口          | 主推 **RL 编码器**：独立的速度奖励和跌倒终止（表 A.6）；编码器为 MLP(256,256)，还会读入历史特征；decoder 停梯度 | 只实现了**蒸馏版**：velocity 槽也用动作跟踪奖励；编码器与 motion 同尺寸，只输入 3 维指令；默认 `slot_mix` 里 velocity=0                             |
+| 速度指令范围        | vx∈[-1.5,2]，vy∈±1.32，ωz∈±3.35                                            | (-1.5,1.5)、(-0.5,0.5)、(-3.14,3.14)                                                                              |
+| 默认数据          | BONES-SEED 129,514 条                                                     | `lafan_run1_subject5` 单条                                                                                        |
 
 论文里有、代码里能对上的细节：k=8、H=32、γ=0.99、λ=0.95、update-to-data 0.4、buffer 每 env 1000 步、critic 5 epoch × 4 minibatch、梯度裁剪（全局范数 1.0 后再逐元素 0.1）、β₂=0.95、RSI 采样 50/40/10、终止阈值 0.25 m / 0.8（约 78° 倾斜）、DR 只保留摩擦 / 关节标定偏置 / 躯干质心（去掉了推扰），以及删掉自碰撞惩罚、joint-limit 权重从 -10 改为 -2。
 
