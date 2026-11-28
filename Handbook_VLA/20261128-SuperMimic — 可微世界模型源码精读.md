@@ -18,7 +18,7 @@ related:
 > 网络只预测**加速度级的增量**（Δ根速度、Δ关节速度），位置和姿态全部用解析的半隐式积分推出来，奖励和终止也用解析公式（FK + 高斯核 + sigmoid 软阈值）写成可微函数。可学习的部分被压到最小，剩下的都是"物理先验 + 可微代码"——所以梯度能稳定地穿过 32 步想象 rollout 而不爆炸。
 
 > [!info] 核对基准
-> 代码读自本地 `supermimic` 仓库 `main@5fb9229`（2026-11-18，共 292 个提交，首个提交 2025-12-23）。依赖的兄弟仓库 `mjlab_research` 本地缺失，所以**没有跑过代码**，以下全部是静态阅读。arXiv 页面在本机网络下取不到，**论文里的实验数字没有核对**，本笔记不引用任何论文数字。维度推算假设 G1 为 29 个关节，标注「≈」的为推算值。文件路径相对 `src/supermimic/`。
+> 代码读自本地 `supermimic` 仓库 `main@5fb9229`（2026-11-18，共 292 个提交，首个提交 2025-12-23）。依赖的兄弟仓库 `mjlab_research` 本地缺失，所以**没有跑过代码**，以下全部是静态阅读。论文为 arXiv 2610.28480v3（2026-11-19，CoRL 2026，UC Berkeley：Qiayuan Liao、Pieter Abbeel、Koushil Sreenath 等），读自 Zotero 本地 PDF；论文数字均标注出处。G1 为 29 个关节（论文表 A.1 证实），标注「≈」的为推算值。文件路径相对 `src/supermimic/`。
 
 ## 🏗️ 架构与信息流
 
@@ -140,7 +140,23 @@ maxcoord 版本：full_state = 13B，rep_state = 15B+4（每个刚体的局部�
 | replay ratio | 16（每 2.5 仿真步一次更新） |
 | buffer | 每 env 1000 步 ≈ 4.1M transition |
 | 默认动作数据 | W&B registry `lafan_run1_subject5`（LAFAN1 跑步片段） |
-| 论文实验数字 | **未核对**（arXiv 页面不可达） |
+
+### 论文主要结果
+
+| 结果 | 数值 | 出处 |
+|---|---|---|
+| 对比 SONIC（PPO，128×L40，168 h ≈ 21,000 GPU-h） | 1×H100 **3 h** 回报超过 SONIC 公开 checkpoint；wall-clock ≈56×，GPU-h ≈7200×（论文保守写成 >50× / >1000×） | §4.1、图 3(a) |
+| 129,514 条动作基准上的失败数 | SONIC 179 条；SuperMimic 1 GPU×3 h 为 25 条；2 GPU×9.8 h 为 **0** 条 | §4.1、表 A.8 |
+| SONIC 整组失败的动作 | 侧滚 22/22、空翻 44/44、某段舞蹈 8/8 | 表 A.8 |
+| 训练数据 | BONES-SEED 264.56 h，从 142,220 条过滤到 129,514 条（SONIC 用 611 h） | §4.1、附录 E |
+| 受控对比 PPO-Sim（LAFAN1，40 条，2.45 h） | SuperMimic 1 GPU 1.2 h 达到回报 0.82；PPO-Sim 18 h 内达不到，最终 0.60/0.70/0.72（1/4/8 GPU） | §4.1、图 4(a) |
+| 数据规模扩展 | 1→264 h，8 步预测误差保持在 0.007–0.011，达标所需 GPU-h 增长缓慢 | 图 3(b,c) |
+| 世界模型与 MuJoCo Warp 的吞吐对比 | 实用 batch 下 >10×，64k env 时 62× | 图 5(a) |
+| 一阶梯度 vs PPO-WM | 达到 PPO-WM 最佳回报所需想象步数约少 64× | 图 5(b) |
+| horizon 消融 | 无 critic 时 H≤16 训练失败；有 critic 时 H=16 ≈ 无 critic 的 H=32；H=32 最快；H=128 训练时间约 3 倍、回报更低 | §4.3、图 4(b,c) |
+| 抗推扰 | 0.5–4 m/s 推扰下，有 critic 的策略 0.5–2.4 s 内稳住；无 critic 的一直踉跄，4 m/s 时摔倒 | §4.3 |
+| 真机 | G1 上完成跳步、侧滚、90° 空翻、原地 360° 空翻，无需逐动作调参 | §4.4、图 6 |
+| 速度接口 | RL 编码器在 672 个阶跃测试中有 650 个更好；中位相对误差 0.16 vs 蒸馏 0.49 | §4.5、附录 G |
 
 ## 🧮 补充：公式 / 推导
 
@@ -257,10 +273,33 @@ return torch.sigmoid((normalized_error - 1.0) / self._termination_softness)
 - [ ] 关掉 `survival_masking` 或把 `termination_softness` 调到 0.5，看摔倒率变化
 - [ ] 对比 `sampling_mode=uniform` 与 `return`
 
+## 📄 论文 vs 开源代码：差异对照
+
+公开仓库**不是论文实验配置的原样快照**，跑之前要注意下表这些差异：
+
+| 项 | 论文 | 代码 `main@5fb9229` |
+|---|---|---|
+| 采集时动作噪声 | $\mathcal N(0,0.1^2)$，仅用于拓宽 WM 的拟合范围，论文说"可选" | 已删除（`7e94b07 Drop the action noise in data collection`） |
+| WM 损失 | 式 (1)：状态 + 奖励 + 观测 + BCE 终止，"各头可学可解析，解析头不计损失" | 奖励、观测、终止**全部解析**，只剩状态损失（Bryson 加权） |
+| Actor 输入 | 带噪 proprio，取**最近 10 帧** | 默认 `actor_obs="rep_state"`、`history_length=1`；部署配置要手动设成 `--runner.actor-obs proprio --runner.history-length 10` |
+| 优化器 | Adam；学习率在 250k 步内 cosine 衰减到 0.03×，共训 320k 步 | 隐藏层用 Muon，其余用 Adam；未见学习率调度；`max_iterations=1e6` |
+| 想象 rollout 精度 | 图 5(a) 用 TF32 测速 | Dynamics 与 actor 改为 bf16（`d88804a`） |
+| 速度接口 | 主推 **RL 编码器**：独立的速度奖励和跌倒终止（表 A.6）；编码器为 MLP(256,256)，还会读入历史特征；decoder 停梯度 | 只实现了**蒸馏版**：velocity 槽也用动作跟踪奖励；编码器与 motion 同尺寸，只输入 3 维指令；默认 `slot_mix` 里 velocity=0 |
+| 速度指令范围 | vx∈[-1.5,2]，vy∈±1.32，ωz∈±3.35 | (-1.5,1.5)、(-0.5,0.5)、(-3.14,3.14) |
+| 默认数据 | BONES-SEED 129,514 条 | `lafan_run1_subject5` 单条 |
+
+论文里有、代码里能对上的细节：k=8、H=32、γ=0.99、λ=0.95、update-to-data 0.4、buffer 每 env 1000 步、critic 5 epoch × 4 minibatch、梯度裁剪（全局范数 1.0 后再逐元素 0.1）、β₂=0.95、RSI 采样 50/40/10、终止阈值 0.25 m / 0.8（约 78° 倾斜）、DR 只保留摩擦 / 关节标定偏置 / 躯干质心（去掉了推扰），以及删掉自碰撞惩罚、joint-limit 权重从 -10 改为 -2。
+
+**论文给的两个"为什么"值得记住：**
+- **为什么能删自碰撞惩罚**：BeyondMimic 加这项，是因为随机策略会把两个肢体压在一起来抑制动作噪声、刷速度奖励。SuperMimic 的想象 rollout 里策略是确定性的，这种作弊没有收益。
+- **为什么去掉推扰 DR**：推扰会造成状态突变，确定性世界模型学不了；只随机化物理参数就足以 sim-to-real。
+
 ## 🧩 局限与失败模式
 
 - **模型偏差被利用**：策略对世界模型求导，会主动寻找模型预测错误、奖励虚高的区域。代码里的对策是：持续在线采数据重训 WM（replay ratio 16）、短 horizon、critic 上限钳位、梯度逐元素裁剪；但没有模型集成或不确定性惩罚。
-- **数据只来自当前策略**：采集时没有动作噪声（`7e94b07 Drop the action noise in data collection`），探索全靠 DR、proprio 噪声和 RSI；WM 在策略从未访问过的状态上可能完全不准。
+- **数据只来自当前策略**：当前代码采集时没有动作噪声（论文用了 σ=0.1），探索全靠 DR、proprio 噪声和 RSI；WM 在策略从未访问过的状态上可能完全不准。
+- **论文自述的局限**：多接口联合训练研究不足（速度奖励不更新 decoder，因此"联合训练"等价于"先训跟踪再训编码器"）；世界模型只用仿真数据，没用真机数据；只有平地，没有地形和物体交互。
+- **评测口径**：129,514 条基准都是**训练集动作**，只衡量覆盖度，不衡量泛化；SONIC 和 SuperMimic 用不同 GPU（L40 vs H100）、不同数据量（611 h vs 264 h），论文论证这两项加起来解释不了 1000× 的差距。
 - **接触被 MLP 隐式学习**：没有显式接触模型，脚底碰撞这种不连续事件对平滑 MLP 是难点，梯度在接触切换附近可能不可信。
 - **终止只看根高度和倾斜**：原任务的末端执行器位置终止（`ee_body_pos`）被删掉了，自碰撞奖励也被删掉了，想象环境里不会惩罚这些。
 - **速度任务默认关闭**：`slot_mix` 默认 velocity=0，多任务能力需要手动打开。
@@ -285,7 +324,8 @@ return torch.sigmoid((normalized_error - 1.0) / self._termination_softness)
 
 ## 📚 参考
 
-- 论文：https://arxiv.org/abs/2610.28480
+- 论文：https://arxiv.org/abs/2610.28480（v3，CoRL 2026；本地 Zotero `storage/3IC2ZL5E`）
+- 基线：SONIC（Science Robotics 2026）、BeyondMimic（同一作者 Qiayuan Liao，奖励和终止设计都沿用它）
 - 项目页：https://supermimic.github.io
 - 代码：https://github.com/HybridRobotics/supermimic（依赖 https://github.com/HybridRobotics/mjlab_research）
 - 借鉴：ControlVAE（maxcoord 表示）、robotic_world_model、DreamerV3
