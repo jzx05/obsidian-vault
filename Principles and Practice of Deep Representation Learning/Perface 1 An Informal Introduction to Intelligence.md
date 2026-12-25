@@ -1,1 +1,1 @@
-a fundamental task for all intelligent beings is to "learn and memorize predictable information from massive amounts of sensed data."
+a fundamental task for all intelligent beings is to *"learn and memorize predictable information from massive amounts of sensed data."*
