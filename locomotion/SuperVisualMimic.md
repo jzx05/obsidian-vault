@@ -15,8 +15,17 @@ $$\hat s_{t+1} = f_\omega\big(\hat s_t,\; a_t,\; \xi,\; \phi(\hat s_t)\big)$$
 - $\xi$：仿真上下文（我们的 33 维：足底摩擦 1 + 躯干质心 3 + 关节标定偏置 29），每个环境在 startup 随机化并由 `SimContext.read()` 读出。
 - $\phi(\hat s_t)$：body-centric 地形特征。
 
-$f_\omega$ 是 3 层 2048 隐层的 MLP（LayerNorm + GELU），单步预测；在可见的状态表示空间里学残差/更新。
+$f_\omega$ 是 3 层 2048 隐层的 MLP（LayerNorm + GELU），单步预测；在可见的状态表示空间里学==残差/更新==。
+### 残差
+世界模型看到的 rep_state 是 68 维：
 
+$$s_t = [z,\ g_b,\ v_b,\ w_b,\ q_j,\ v_j]$$
+
+其中 $z$ 是 root 高度（1），$g_b$ 是重力方向在 body frame 的表示（3），$v_b,w_b$ 是 body frame 下的 root 线速度/角速度（各 3），$q_j$ 是 29 个关节角，$v_j$ 是 29 个关节角速度。另有一个 7 维 aux_state = root 世界位置 + 四元数，用来做积分。
+
+MLP 的输入是：`state_normalizer(rep_state)` + `action_normalizer(proc(action))` + $\xi$（33）+ 地形特征 $\phi$（192），输出是 **35 维**）：
+
+$$\text{MLP 输出} = [\Delta v_b\ (3),\ \Delta w_b\ (3),\ \Delta v_j\ (29)]$$
 ### Body-centric terrain representation：Eq. (2) 与 Fig. 3
 
 - 在机器人碰撞球中心、碰撞胶囊两端布置 $P=48$ 个 probe（挂在身体上，随前向运动学移动）。
