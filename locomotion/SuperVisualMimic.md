@@ -51,7 +51,7 @@ $$\mathcal{L}_{\mathrm{WM}}(\omega)=\mathbb{E}_B\Big[\sum_{k=1}^{K}\ell(\hat s_{
 
 日志对应：`Loss/state` 是总损失，`Loss/root_pos`、`Loss/root_ori`、`Loss/joint_pos`、`Loss/joint_vel` 是各分组项；`WM Learning time` 是这 10 个 batch 的耗时（摊薄后约 0.1 s/iteration）。
 
-## Joint Policy Optimization（联合策略优化）
+## Joint Policy Optimization
 
 ### Policy architecture：Eq. (4)
 
